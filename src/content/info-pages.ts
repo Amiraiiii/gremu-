@@ -8,7 +8,7 @@ import type { Locale } from "@/i18n/config";
 export type InfoSection = { heading: string; body: string[]; pending?: boolean };
 export type InfoPage = { title: string; lead: string; sections: InfoSection[] };
 
-export const INFO_SLUGS = ["delivery", "payment", "returns", "faq"] as const;
+export const INFO_SLUGS = ["delivery", "payment", "returns", "faq", "privacy"] as const;
 export type InfoSlug = (typeof INFO_SLUGS)[number];
 
 const ru: Record<InfoSlug, InfoPage> = {
@@ -114,6 +114,51 @@ const ru: Record<InfoSlug, InfoPage> = {
       },
     ],
   },
+  privacy: {
+    title: "Политика конфиденциальности",
+    lead: "Какие данные собирает gremu, зачем они нужны и как ими распорядиться.",
+    sections: [
+      {
+        heading: "Какие данные мы получаем",
+        body: [
+          "При входе через Google — только имя, email и фото профиля. Пароль от Google нам не передаётся.",
+          "При оформлении заказа и в личном кабинете — то, что вы указали сами: имя, телефон, адрес доставки, автомобиль, комментарий к заказу.",
+          "В заявках менеджеру — текст обращения и контакты для ответа.",
+        ],
+      },
+      {
+        heading: "Зачем они нужны",
+        body: [
+          "Чтобы оформить и доставить заказ, проверить совместимость детали с вашим автомобилем и связаться с вами по заказу или заявке.",
+          "Мы не продаём и не передаём ваши данные для рекламы.",
+        ],
+      },
+      {
+        heading: "Оплата",
+        body: ["Данные карты вы вводите на странице платёжного сервиса. gremu не получает и не хранит номер карты, CVV и пароли."],
+      },
+      {
+        heading: "AI-помощник",
+        body: [
+          "Сообщения AI-помощнику обрабатываются сервисом Google Gemini, чтобы подобрать ответ. Не пишите в чат пароли, номера карт и другие лишние личные данные.",
+        ],
+      },
+      {
+        heading: "Где хранятся данные",
+        body: [
+          "Сайт работает на Vercel, данные хранятся в базе Supabase. Доступ к ним есть только у сотрудников магазина.",
+          "Cookie используются только для входа в аккаунт и корзины; рекламных и следящих cookie нет.",
+        ],
+      },
+      {
+        heading: "Ваши права",
+        body: [
+          "Данные профиля, адреса и автомобили можно изменить или удалить в личном кабинете.",
+          "Чтобы удалить аккаунт и все данные целиком, отправьте запрос через форму «Отправить запрос» на сайте.",
+        ],
+      },
+    ],
+  },
 };
 
 const uz: Record<InfoSlug, InfoPage> = {
@@ -208,6 +253,51 @@ const uz: Record<InfoSlug, InfoPage> = {
       {
         heading: "Buyurtmani qanday toʻlash va olish mumkin?",
         body: ["Mavjud usullar rasmiylashtirishda koʻrsatiladi. Batafsil — «Yetkazib berish» va «Toʻlov» sahifalarida."],
+      },
+    ],
+  },
+  privacy: {
+    title: "Maxfiylik siyosati",
+    lead: "gremu qanday maʼlumotlarni yigʻadi, ular nima uchun kerak va ularni qanday boshqarish mumkin.",
+    sections: [
+      {
+        heading: "Qanday maʼlumotlarni olamiz",
+        body: [
+          "Google orqali kirishda — faqat ism, email va profil rasmi. Google parolingiz bizga uzatilmaydi.",
+          "Buyurtma berishda va shaxsiy kabinetda — oʻzingiz koʻrsatgan maʼlumotlar: ism, telefon, yetkazib berish manzili, avtomobil, buyurtmaga izoh.",
+          "Menejerga soʻrovlarda — murojaat matni va javob uchun kontaktlar.",
+        ],
+      },
+      {
+        heading: "Ular nima uchun kerak",
+        body: [
+          "Buyurtmani rasmiylashtirish va yetkazish, qismning avtomobilingizga mosligini tekshirish hamda buyurtma yoki soʻrov boʻyicha siz bilan bogʻlanish uchun.",
+          "Biz maʼlumotlaringizni sotmaymiz va reklama uchun bermaymiz.",
+        ],
+      },
+      {
+        heading: "Toʻlov",
+        body: ["Karta maʼlumotlarini toʻlov xizmati sahifasida kiritasiz. gremu karta raqami, CVV va parollarni olmaydi va saqlamaydi."],
+      },
+      {
+        heading: "AI-yordamchi",
+        body: [
+          "AI-yordamchiga yozilgan xabarlar javob tanlash uchun Google Gemini xizmatida qayta ishlanadi. Chatga parollar, karta raqamlari va boshqa ortiqcha shaxsiy maʼlumotlarni yozmang.",
+        ],
+      },
+      {
+        heading: "Maʼlumotlar qayerda saqlanadi",
+        body: [
+          "Sayt Vercel’da ishlaydi, maʼlumotlar Supabase bazasida saqlanadi. Ularga faqat doʻkon xodimlari kira oladi.",
+          "Cookie faqat akkauntga kirish va savat uchun ishlatiladi; reklama va kuzatuv cookie’lari yoʻq.",
+        ],
+      },
+      {
+        heading: "Sizning huquqlaringiz",
+        body: [
+          "Profil maʼlumotlari, manzillar va avtomobillarni shaxsiy kabinetda oʻzgartirish yoki oʻchirish mumkin.",
+          "Akkaunt va barcha maʼlumotlarni toʻliq oʻchirish uchun saytdagi «Soʻrov yuborish» shakli orqali soʻrov yuboring.",
+        ],
       },
     ],
   },

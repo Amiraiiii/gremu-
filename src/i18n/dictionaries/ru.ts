@@ -539,6 +539,7 @@ const ru = {
     delivery: "Доставка",
     payment: "Оплата",
     returns: "Возврат",
+    privacy: "Конфиденциальность",
     faq: "Вопросы",
     contactsTitle: "Связь",
     contactsPending: "Контакты появятся после подтверждения",

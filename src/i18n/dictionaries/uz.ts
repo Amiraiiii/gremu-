@@ -540,6 +540,7 @@ const uz: Dictionary = {
     delivery: "Yetkazib berish",
     payment: "Toʻlov",
     returns: "Qaytarish",
+    privacy: "Maxfiylik",
     faq: "Savollar",
     contactsTitle: "Aloqa",
     contactsPending: "Kontaktlar tasdiqlangandan soʻng paydo boʻladi",

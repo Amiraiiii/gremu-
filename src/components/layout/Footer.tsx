@@ -16,6 +16,7 @@ export function Footer({ locale, t }: { locale: Locale; t: Dictionary }) {
     { href: `/${locale}/payment`, label: f.payment },
     { href: `/${locale}/returns`, label: f.returns },
     { href: `/${locale}/faq`, label: f.faq },
+    { href: `/${locale}/privacy`, label: f.privacy },
   ];
   const linkCls = "inline-flex min-h-11 items-center text-cream/75 transition-colors hover:text-cream";
 
