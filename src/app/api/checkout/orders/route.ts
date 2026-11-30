@@ -4,6 +4,7 @@ import { checkoutSchema, createOrder } from "@/features/orders/service";
 import { clientKey, limit } from "@/lib/rate-limit";
 import { getCurrentUser } from "@/lib/auth/user";
 import { availablePaymentMethods } from "@/features/payments";
+import { verifyInitData } from "@/lib/telegram";
 
 export async function POST(req: Request) {
   const bad = rejectNonJson(req);
@@ -33,7 +34,9 @@ export async function POST(req: Request) {
   const key = req.headers.get("idempotency-key")?.trim().slice(0, 64) || null;
   try {
     const user = await getCurrentUser();
-    const result = await createOrder(parsed.data, key, user?.id ?? null);
+    // Orders from the Telegram Mini App: link the chat only if Telegram signed the data.
+    const tgUser = parsed.data.tgInitData ? verifyInitData(parsed.data.tgInitData) : null;
+    const result = await createOrder(parsed.data, key, user?.id ?? null, tgUser?.id ?? null);
     if (result.ok) return NextResponse.json(result, { status: result.duplicate ? 200 : 201 });
     if (result.reason === "changed") return NextResponse.json({ ok: false, error: "changed", quote: result.quote }, { status: 409 });
     return NextResponse.json({ ok: false, error: "empty" }, { status: 422 });

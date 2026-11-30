@@ -71,6 +71,13 @@
       "when": 1795619048558,
       "tag": "0009_harden_privileges",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796052414057,
+      "tag": "0010_telegram",
+      "breakpoints": true
     }
   ]
 }

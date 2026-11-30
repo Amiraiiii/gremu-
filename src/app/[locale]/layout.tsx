@@ -11,6 +11,7 @@ import { SmoothScroll } from "@/components/motion/SmoothScroll";
 import { PublicOnly } from "@/components/layout/PublicOnly";
 import { Intro, bootScript } from "@/components/layout/Intro";
 import { Cursor } from "@/components/layout/Cursor";
+import { TelegramBridge } from "@/components/layout/TelegramBridge";
 import { AssistantWidget } from "@/components/assistant/AssistantWidget";
 import { geminiConfigured } from "@/features/assistant/gemini";
 
@@ -84,6 +85,7 @@ export default async function LocaleLayout({
           <Footer locale={locale as Locale} t={t} />
           <AssistantWidget locale={locale as Locale} t={t.assistant} enabled={geminiConfigured()} />
           <Cursor />
+          <TelegramBridge locale={locale} />
         </PublicOnly>
       </body>
     </html>

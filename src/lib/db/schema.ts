@@ -27,10 +27,12 @@ export const orders = pgTable(
     status: text("status").notNull().default("new"), // new|confirmed|processing|ready|shipped|completed|cancelled
     paymentStatus: text("payment_status").notNull().default("unpaid"), // unpaid|pending|paid|failed|cancelled|refunded — changed only by a verified provider callback
     locale: text("locale").notNull().default("ru"),
+    /** Telegram chat of a Mini App order (from verified initData) — the bot reports its status there. */
+    telegramChatId: bigint("telegram_chat_id", { mode: "number" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("orders_user_idx").on(t.userId), index("orders_created_idx").on(t.createdAt)],
+  (t) => [index("orders_user_idx").on(t.userId), index("orders_created_idx").on(t.createdAt), index("orders_telegram_idx").on(t.telegramChatId)],
 );
 
 export const orderItems = pgTable(
@@ -299,3 +301,11 @@ export const rateLimits = pgTable(
   },
   (t) => [index("rate_limits_window_idx").on(t.windowStart)],
 );
+
+/** Telegram bot chats: language and a short AI conversation memory (last few turns). */
+export const telegramChats = pgTable("telegram_chats", {
+  chatId: bigint("chat_id", { mode: "number" }).primaryKey(),
+  locale: text("locale").notNull().default("ru"),
+  history: jsonb("history").$type<{ role: "user" | "model"; text: string }[]>().notNull().default([]),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

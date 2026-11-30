@@ -9,6 +9,7 @@ import type { Quote } from "@/features/cart/quote";
 import { readCart, writeCart } from "@/features/cart/client";
 import { DELIVERY_METHODS, PAYMENT_METHODS, REGIONS } from "@/config/shop";
 import { formatUZS } from "@/lib/format";
+import { telegramInitData } from "@/lib/telegram/client";
 import { ArrowRight } from "@/components/ui/icons";
 
 type T = { checkout: Dictionary["checkout"]; cart: Dictionary["cart"] };
@@ -86,6 +87,7 @@ export function CheckoutForm({
       consent: fd.get("consent") === "on",
       items: sellable.map((l) => ({ id: l.id, qty: l.qty })),
       expectedTotalMinor: quote.subtotalMinor,
+      tgInitData: telegramInitData(),
     };
 
     const next: Partial<Record<Field, string>> = {};

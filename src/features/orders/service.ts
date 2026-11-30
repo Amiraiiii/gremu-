@@ -1,6 +1,7 @@
 import "server-only";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
+import { after } from "next/server";
 import { z } from "zod";
 import { DELIVERY_METHODS, PAYMENT_METHODS, REGIONS } from "@/config/shop";
 import { buildQuote, type Quote } from "@/features/cart/quote";
@@ -28,6 +29,8 @@ export const checkoutSchema = z
     items: z.array(z.object({ id: z.string().min(1).max(64), qty: z.number().int().min(1).max(99) })).min(1, "empty").max(50),
     /** The total the customer saw and confirmed — the order is rejected if the server total differs. */
     expectedTotalMinor: z.number().int().nonnegative(),
+    /** Telegram Mini App initData; verified on the server, never trusted as-is. */
+    tgInitData: z.string().max(4096).optional(),
   })
   .superRefine((v, ctx) => {
     const method = DELIVERY_METHODS.find((d) => d.code === v.deliveryMethod);
@@ -68,7 +71,13 @@ function orderNumber(now: Date): string {
 }
 
 /** `userId` comes from the server session only (never from the request body); null for guest checkout. */
-export async function createOrder(input: CheckoutInput, idempotencyKey: string | null, userId: string | null = null): Promise<CreateOrderResult> {
+/** `telegramChatId` comes only from server-verified Mini App initData. */
+export async function createOrder(
+  input: CheckoutInput,
+  idempotencyKey: string | null,
+  userId: string | null = null,
+  telegramChatId: number | null = null,
+): Promise<CreateOrderResult> {
   const db = await getDb();
 
   if (idempotencyKey) {
@@ -113,6 +122,7 @@ export async function createOrder(input: CheckoutInput, idempotencyKey: string |
             deliveryFeeMinor: deliveryFee,
             totalMinor: quote.subtotalMinor + deliveryFee,
             locale: input.locale,
+            telegramChatId,
           })
           .returning();
         await tx.insert(schema.orderItems).values(
@@ -131,7 +141,10 @@ export async function createOrder(input: CheckoutInput, idempotencyKey: string |
         return row;
       });
 
-      void notifyManager(order.orderNumber, input, quote.subtotalMinor + deliveryFee);
+      afterResponse(async () => {
+        await notifyManager(order.orderNumber, input, quote.subtotalMinor + deliveryFee);
+        await notifyTelegram(order.id, order.orderNumber, input, quote.subtotalMinor + deliveryFee, telegramChatId);
+      });
       return { ok: true, orderNumber: order.orderNumber, token: guestToken(order.id) };
     } catch (e) {
       const msg = String((e as Error).message);
@@ -145,6 +158,32 @@ export async function createOrder(input: CheckoutInput, idempotencyKey: string |
     }
   }
   throw new Error("Could not allocate an order number");
+}
+
+/** Run after the response is sent (kept alive on Vercel); outside a request (tests, CLI) just start it. */
+function afterResponse(task: () => Promise<void>) {
+  try {
+    after(task);
+  } catch {
+    void task();
+  }
+}
+
+async function notifyTelegram(orderId: string, number: string, input: CheckoutInput, totalMinor: number, telegramChatId: number | null) {
+  const { managerChatIds, telegramConfigured } = await import("@/lib/telegram");
+  const managers = managerChatIds();
+  if (!telegramConfigured() || (!telegramChatId && !managers.length)) return;
+  const { notifyOrderTelegram } = await import("@/features/telegram/bot");
+  await notifyOrderTelegram({
+    orderId,
+    orderNumber: number,
+    totalMinor,
+    locale: input.locale,
+    customerName: input.name,
+    customerPhone: input.phone,
+    telegramChatId,
+    managerChatIds: managers,
+  });
 }
 
 async function notifyManager(number: string, input: CheckoutInput, totalMinor: number) {

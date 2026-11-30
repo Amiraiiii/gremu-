@@ -2,11 +2,19 @@ import type { NextConfig } from "next";
 
 const isProd = process.env.NODE_ENV === "production";
 
+const csp = (ancestors: string) =>
+  `frame-ancestors ${ancestors}; base-uri 'self'; form-action 'self' https://accounts.google.com https://checkout.paycom.uz https://test.paycom.uz; object-src 'none'`;
+const noFrame = [
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Content-Security-Policy", value: csp("'none'") },
+];
+
 /** Sent with every response. A full script CSP is not set yet (Next inline bootstrap scripts). */
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
-  { key: "X-Frame-Options", value: "DENY" },
-  { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://accounts.google.com https://checkout.paycom.uz https://test.paycom.uz; object-src 'none'" },
+  // Telegram Web (web.telegram.org) opens the Mini App in an iframe, so the shop may be framed by
+  // Telegram only. Admin and account pages stay unframeable (see below).
+  { key: "Content-Security-Policy", value: csp("'self' https://web.telegram.org https://*.telegram.org") },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
@@ -26,6 +34,9 @@ const nextConfig: NextConfig = {
       { source: "/:path*", headers: securityHeaders },
       // Private pages must never be cached by shared caches.
       { source: "/:locale(ru|uz)/(account|admin|order)/:path*", headers: [{ key: "Cache-Control", value: "private, no-store" }] },
+      // Later rules override the same header: admin and account can never be framed.
+      { source: "/:locale(ru|uz)/(admin|account)", headers: noFrame },
+      { source: "/:locale(ru|uz)/(admin|account)/:path*", headers: noFrame },
     ];
   },
 };
