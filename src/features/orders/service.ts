@@ -170,9 +170,8 @@ function afterResponse(task: () => Promise<void>) {
 }
 
 async function notifyTelegram(orderId: string, number: string, input: CheckoutInput, totalMinor: number, telegramChatId: number | null) {
-  const { managerChatIds, telegramConfigured } = await import("@/lib/telegram");
-  const managers = managerChatIds();
-  if (!telegramConfigured() || (!telegramChatId && !managers.length)) return;
+  const { telegramConfigured } = await import("@/lib/telegram");
+  if (!telegramConfigured()) return;
   const { notifyOrderTelegram } = await import("@/features/telegram/bot");
   await notifyOrderTelegram({
     orderId,
@@ -182,7 +181,6 @@ async function notifyTelegram(orderId: string, number: string, input: CheckoutIn
     customerName: input.name,
     customerPhone: input.phone,
     telegramChatId,
-    managerChatIds: managers,
   });
 }
 

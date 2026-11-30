@@ -1,97 +1,196 @@
 import "server-only";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { AssistantError, chat, geminiConfigured, type ChatTurn } from "@/features/assistant/gemini";
 import { guestToken } from "@/features/orders/service";
 import type { Locale } from "@/i18n/config";
 import { getDb, schema } from "@/lib/db";
 import { formatUZS } from "@/lib/format";
 import { limit } from "@/lib/rate-limit";
-import { appUrl, sendMessage, tg, type InlineButton } from "@/lib/telegram";
+import { appUrl, managerChatIds, managerContactUrl, managerUsernames, sendMessage, tg, type InlineButton } from "@/lib/telegram";
 
 /**
- * Telegram bot: /start opens the shop (Mini App), any text goes to the same AI assistant as the
- * site, /orders lists the chat's orders from the Mini App, /lang switches RU/UZ.
- * Private chats only. Runs on Vercel as a webhook, so it is up whenever the site is.
+ * Telegram bot (webhook on Vercel, so it is up whenever the site is):
+ *  - a persistent menu: shop (Mini App), my orders, ask AI, manager, delivery & payment, language;
+ *  - AI mode: text goes to the same assistant as the site, with a short per-chat memory;
+ *  - manager mode: the client's messages (text, photos, files, voice) are relayed to the managers;
+ *    a manager answers with Telegram's Reply and the answer goes back to that client;
+ *  - managers are recognised by username (TELEGRAM_MANAGER_USERNAMES) once they press /start,
+ *    and also get every new order and website inquiry.
+ * Private chats only.
  */
 
+type TgUser = { id: number; first_name?: string; last_name?: string; username?: string; language_code?: string; is_bot?: boolean };
 type TgMessage = {
   message_id: number;
   chat: { id: number; type: string };
-  from?: { id: number; first_name?: string; language_code?: string; is_bot?: boolean };
+  from?: TgUser;
   text?: string;
+  caption?: string;
+  photo?: unknown[];
+  document?: unknown;
+  voice?: unknown;
+  video?: unknown;
+  contact?: { phone_number: string; first_name?: string };
+  location?: unknown;
+  reply_to_message?: { message_id: number };
 };
-export type TgUpdate = { update_id: number; message?: TgMessage };
+type TgCallback = { id: string; from: TgUser; data?: string; message?: { chat: { id: number; type: string } } };
+export type TgUpdate = { update_id: number; message?: TgMessage; callback_query?: TgCallback };
 
+type Chat = typeof schema.telegramChats.$inferSelect;
 const HISTORY_TURNS = 8;
 
 const T = {
   ru: {
+    menu: { shop: "🛒 Магазин", orders: "📦 Мои заказы", ai: "🤖 Спросить AI", manager: "👨‍💼 Менеджер", info: "ℹ️ Доставка и оплата", lang: "🌐 Oʻzbekcha" },
     welcome: (name: string) =>
       `Здравствуйте${name ? `, ${name}` : ""}! Это gremu — запчасти для Hyundai и Kia в Узбекистане.\n\n` +
-      "🛒 Нажмите «Открыть магазин», чтобы выбрать детали и оформить заказ прямо в Telegram.\n" +
-      "🤖 Или просто напишите вопрос — например, «тормозные колодки на Sonata 2020» или номер детали. Ответит AI-помощник.",
-    shop: "🛒 Открыть магазин",
+      "🛒 «Магазин» — каталог и заказ прямо в Telegram.\n" +
+      "🤖 Напишите вопрос — например, «колодки на Sonata 2020» или номер детали. Ответит AI-помощник.\n" +
+      "👨‍💼 «Менеджер» — живой человек, если нужна помощь.",
+    shopText: "Откройте магазин — каталог, корзина и оформление заказа:",
+    shopOpen: "🛒 Открыть магазин",
     catalog: "📦 Каталог",
     open: "Открыть",
     order: "Открыть заказ",
     noOrders: "Заказов из Telegram пока нет. Откройте магазин и оформите заказ — он появится здесь.",
     ordersTitle: "Ваши заказы:",
-    typing: "Секунду, ищу…",
-    aiOff: "AI-помощник сейчас недоступен. Откройте магазин или напишите менеджеру через форму на сайте.",
-    aiError: "Не получилось ответить. Попробуйте ещё раз через минуту или откройте магазин.",
+    aiMode: "🤖 Пишите вопрос — отвечает AI-помощник. Укажите марку, модель, год и двигатель или номер детали.",
+    aiOff: "AI-помощник сейчас недоступен. Нажмите «👨‍💼 Менеджер» — вам ответит человек.",
+    aiError: "AI-помощник не смог ответить. Попробуйте ещё раз или нажмите «👨‍💼 Менеджер».",
+    askManager: "👨‍💼 Связаться с менеджером",
     slow: "Слишком много сообщений подряд. Подождите пару минут.",
-    textOnly: "Я понимаю только текст. Напишите вопрос или номер детали.",
-    lang: "Язык: русский. Til: /lang — oʻzbekcha",
+    managerOn:
+      "👨‍💼 Вы пишете менеджеру. Опишите вопрос, пришлите фото детали, номер или VIN — всё передам, ответ придёт сюда.\n\nВернуться к AI — «🤖 Спросить AI».",
+    managerOff: "Менеджер пока не подключён к боту. Напишите ему напрямую:",
+    direct: "✉️ Написать менеджеру напрямую",
+    sent: "✅ Передал менеджеру. Ответ придёт сюда.",
+    fromManager: "👨‍💼 Менеджер:",
+    info: "Доставка, оплата, возврат и ответы на частые вопросы:",
+    infoButtons: { delivery: "🚚 Доставка", payment: "💳 Оплата", returns: "↩️ Возврат", faq: "❓ Вопросы", contact: "📞 Контакты" },
+    textOnly: "Напишите вопрос текстом или нажмите «👨‍💼 Менеджер», чтобы отправить фото менеджеру.",
+    lang: "Язык: русский.",
     reset: "Начали заново. Чем помочь?",
     id: (id: number) => `ID этого чата: ${id}`,
+    help:
+      "Команды:\n/start — меню\n/shop — магазин\n/orders — мои заказы\n/manager — написать менеджеру\n/ai — вопрос AI-помощнику\n/lang — Oʻzbekcha\n/reset — начать разговор с AI заново",
     status: { new: "новый", confirmed: "подтверждён", processing: "в работе", ready: "готов", shipped: "отправлен", completed: "выполнен", cancelled: "отменён" } as Record<string, string>,
   },
   uz: {
+    menu: { shop: "🛒 Doʻkon", orders: "📦 Buyurtmalarim", ai: "🤖 AI’dan soʻrash", manager: "👨‍💼 Menejer", info: "ℹ️ Yetkazish va toʻlov", lang: "🌐 Русский" },
     welcome: (name: string) =>
       `Assalomu alaykum${name ? `, ${name}` : ""}! Bu gremu — Oʻzbekistonda Hyundai va Kia uchun ehtiyot qismlar.\n\n` +
-      "🛒 Qismlarni tanlash va buyurtma berish uchun «Doʻkonni ochish» tugmasini bosing.\n" +
-      "🤖 Yoki savolingizni yozing — masalan, «Sonata 2020 uchun tormoz kolodkalari» yoki qism raqami. AI-yordamchi javob beradi.",
-    shop: "🛒 Doʻkonni ochish",
+      "🛒 «Doʻkon» — katalog va buyurtma bevosita Telegram’da.\n" +
+      "🤖 Savol yozing — masalan, «Sonata 2020 uchun kolodka» yoki qism raqami. AI-yordamchi javob beradi.\n" +
+      "👨‍💼 «Menejer» — yordam kerak boʻlsa, jonli inson.",
+    shopText: "Doʻkonni oching — katalog, savat va buyurtma:",
+    shopOpen: "🛒 Doʻkonni ochish",
     catalog: "📦 Katalog",
     open: "Ochish",
     order: "Buyurtmani ochish",
     noOrders: "Telegram orqali buyurtmalar hali yoʻq. Doʻkonni oching va buyurtma bering — u shu yerda koʻrinadi.",
     ordersTitle: "Buyurtmalaringiz:",
-    typing: "Bir soniya, qidiryapman…",
-    aiOff: "AI-yordamchi hozir mavjud emas. Doʻkonni oching yoki saytdagi shakl orqali menejerga yozing.",
-    aiError: "Javob berib boʻlmadi. Bir daqiqadan keyin qayta urinib koʻring yoki doʻkonni oching.",
+    aiMode: "🤖 Savolingizni yozing — AI-yordamchi javob beradi. Marka, model, yil va dvigatel yoki qism raqamini koʻrsating.",
+    aiOff: "AI-yordamchi hozir mavjud emas. «👨‍💼 Menejer» tugmasini bosing — sizga inson javob beradi.",
+    aiError: "AI-yordamchi javob bera olmadi. Qayta urinib koʻring yoki «👨‍💼 Menejer» tugmasini bosing.",
+    askManager: "👨‍💼 Menejer bilan bogʻlanish",
     slow: "Juda koʻp xabar. Bir-ikki daqiqa kuting.",
-    textOnly: "Men faqat matnni tushunaman. Savol yoki qism raqamini yozing.",
-    lang: "Til: oʻzbekcha. Язык: /lang — русский",
+    managerOn:
+      "👨‍💼 Siz menejerga yozyapsiz. Savolingizni yozing, qism fotosi, raqami yoki VIN yuboring — hammasini yetkazaman, javob shu yerga keladi.\n\nAI’ga qaytish — «🤖 AI’dan soʻrash».",
+    managerOff: "Menejer hali botga ulanmagan. Unga toʻgʻridan-toʻgʻri yozing:",
+    direct: "✉️ Menejerga toʻgʻridan-toʻgʻri yozish",
+    sent: "✅ Menejerga yetkazdim. Javob shu yerga keladi.",
+    fromManager: "👨‍💼 Menejer:",
+    info: "Yetkazib berish, toʻlov, qaytarish va koʻp beriladigan savollar:",
+    infoButtons: { delivery: "🚚 Yetkazish", payment: "💳 Toʻlov", returns: "↩️ Qaytarish", faq: "❓ Savollar", contact: "📞 Aloqa" },
+    textOnly: "Savolni matn bilan yozing yoki fotoni menejerga yuborish uchun «👨‍💼 Menejer»ni bosing.",
+    lang: "Til: oʻzbekcha.",
     reset: "Qaytadan boshladik. Qanday yordam beray?",
     id: (id: number) => `Ushbu chat ID: ${id}`,
+    help:
+      "Buyruqlar:\n/start — menyu\n/shop — doʻkon\n/orders — buyurtmalarim\n/manager — menejerga yozish\n/ai — AI-yordamchiga savol\n/lang — Русский\n/reset — AI bilan suhbatni yangidan boshlash",
     status: { new: "yangi", confirmed: "tasdiqlandi", processing: "jarayonda", ready: "tayyor", shipped: "yuborildi", completed: "bajarildi", cancelled: "bekor qilindi" } as Record<string, string>,
   },
 } as const;
 
-const shopButtons = (locale: Locale): InlineButton[][] => [
-  [{ text: T[locale].shop, web_app: { url: `${appUrl()}/${locale}` } }],
-  [{ text: T[locale].catalog, web_app: { url: `${appUrl()}/${locale}/catalog` } }],
-];
+type Action = keyof (typeof T)["ru"]["menu"];
+/** Menu label (either language) → action. */
+const MENU = new Map<string, Action>(
+  (["ru", "uz"] as const).flatMap((l) => (Object.entries(T[l].menu) as [Action, string][]).map(([a, label]) => [label, a] as [string, Action])),
+);
 
-async function getChat(chatId: number, fallback: Locale) {
-  const db = await getDb();
-  const row = await db.query.telegramChats.findFirst({ where: eq(schema.telegramChats.chatId, chatId) });
-  if (row) return row;
-  const [created] = await db
-    .insert(schema.telegramChats)
-    .values({ chatId, locale: fallback })
-    .onConflictDoNothing()
-    .returning();
-  return created ?? { chatId, locale: fallback, history: [] as ChatTurn[], updatedAt: new Date() };
+const url = (locale: Locale, path = "") => `${appUrl()}/${locale}${path}`;
+
+/** The persistent keyboard under the message field. */
+function menuKeyboard(locale: Locale) {
+  const m = T[locale].menu;
+  return {
+    keyboard: [
+      [{ text: m.shop, web_app: { url: url(locale) } }, { text: m.orders }],
+      [{ text: m.ai }, { text: m.manager }],
+      [{ text: m.info }, { text: m.lang }],
+    ],
+    resize_keyboard: true,
+    is_persistent: true,
+  };
 }
 
-async function saveChat(chatId: number, patch: { locale?: Locale; history?: ChatTurn[] }) {
+const say = (chatId: number, text: string, locale: Locale) =>
+  tg("sendMessage", { chat_id: chatId, text, reply_markup: menuKeyboard(locale), link_preview_options: { is_disabled: true } });
+
+const directButton = (locale: Locale): InlineButton[] => [{ text: T[locale].direct, url: managerContactUrl() }];
+
+// ---------- state
+
+async function loadChat(from: TgUser, chatId: number): Promise<Chat> {
+  const db = await getDb();
+  const isManager = managerUsernames().includes((from.username ?? "").toLowerCase());
+  const guess: Locale = from.language_code === "uz" ? "uz" : "ru";
+  const [row] = await db
+    .insert(schema.telegramChats)
+    .values({ chatId, locale: guess, username: from.username ?? null, firstName: from.first_name ?? null, role: isManager ? "manager" : "customer" })
+    .onConflictDoUpdate({
+      target: schema.telegramChats.chatId,
+      set: {
+        username: from.username ?? null,
+        firstName: from.first_name ?? null,
+        // A username listed as manager promotes the chat; removing it from the list demotes it.
+        role: isManager ? "manager" : "customer",
+        updatedAt: sql`now()`,
+      },
+    })
+    .returning();
+  return row;
+}
+
+async function saveChat(chatId: number, patch: Partial<Pick<Chat, "locale" | "history" | "mode">>) {
   const db = await getDb();
   await db
     .update(schema.telegramChats)
     .set({ ...patch, updatedAt: sql`now()` })
     .where(eq(schema.telegramChats.chatId, chatId));
+}
+
+/** Manager chats: from TELEGRAM_MANAGER_CHAT_IDS plus managers who pressed /start. */
+export async function allManagerChatIds(): Promise<number[]> {
+  const ids = new Set(managerChatIds());
+  try {
+    const db = await getDb();
+    const rows = await db.select({ id: schema.telegramChats.chatId }).from(schema.telegramChats).where(eq(schema.telegramChats.role, "manager"));
+    for (const r of rows) ids.add(r.id);
+  } catch (e) {
+    console.warn("[telegram] manager lookup failed", (e as Error).message);
+  }
+  return [...ids];
+}
+
+// ---------- customer actions
+
+async function showShop(chatId: number, locale: Locale) {
+  await sendMessage(chatId, T[locale].shopText, [
+    [{ text: T[locale].shopOpen, web_app: { url: url(locale) } }],
+    [{ text: T[locale].catalog, web_app: { url: url(locale, "/catalog") } }],
+  ]);
 }
 
 async function listOrders(chatId: number, locale: Locale) {
@@ -101,73 +200,214 @@ async function listOrders(chatId: number, locale: Locale) {
     orderBy: [desc(schema.orders.createdAt)],
     limit: 5,
   });
-  if (!rows.length) return sendMessage(chatId, T[locale].noOrders, shopButtons(locale));
+  if (!rows.length) {
+    await sendMessage(chatId, T[locale].noOrders, [[{ text: T[locale].shopOpen, web_app: { url: url(locale) } }]]);
+    return;
+  }
   const lines = rows.map((o) => `• ${o.orderNumber} — ${T[locale].status[o.status] ?? o.status}, ${formatUZS(o.totalMinor, locale)}`);
-  const buttons: InlineButton[][] = rows.map((o) => [
-    { text: `${T[locale].order} ${o.orderNumber}`, web_app: { url: `${appUrl()}/${locale}/order/${o.orderNumber}?t=${guestToken(o.id)}` } },
-  ]);
-  return sendMessage(chatId, `${T[locale].ordersTitle}\n${lines.join("\n")}`, buttons);
+  await sendMessage(
+    chatId,
+    `${T[locale].ordersTitle}\n${lines.join("\n")}`,
+    rows.map((o) => [{ text: `${T[locale].order} ${o.orderNumber}`, web_app: { url: url(locale, `/order/${o.orderNumber}?t=${guestToken(o.id)}`) } }]),
+  );
 }
 
-async function answerWithAI(chatId: number, locale: Locale, history: ChatTurn[], text: string) {
-  if (!geminiConfigured()) return sendMessage(chatId, T[locale].aiOff, shopButtons(locale));
-  const rl = await limit(`tg-ai:${chatId}`, 20, 10 * 60 * 1000);
-  if (!rl.ok) return sendMessage(chatId, T[locale].slow);
+async function showInfo(chatId: number, locale: Locale) {
+  const b = T[locale].infoButtons;
+  await sendMessage(chatId, T[locale].info, [
+    [{ text: b.delivery, web_app: { url: url(locale, "/delivery") } }, { text: b.payment, web_app: { url: url(locale, "/payment") } }],
+    [{ text: b.returns, web_app: { url: url(locale, "/returns") } }, { text: b.faq, web_app: { url: url(locale, "/faq") } }],
+    [{ text: b.contact, web_app: { url: url(locale, "/contact") } }],
+    directButton(locale),
+  ]);
+}
 
+async function enterManagerMode(chatId: number, locale: Locale) {
+  if (!(await allManagerChatIds()).length) {
+    await sendMessage(chatId, T[locale].managerOff, [directButton(locale)]);
+    return;
+  }
+  await saveChat(chatId, { mode: "manager" });
+  await say(chatId, T[locale].managerOn, locale);
+}
+
+async function answerWithAI(chat_: Chat, locale: Locale, text: string) {
+  const chatId = chat_.chatId;
+  const managerBtn: InlineButton[] = [{ text: T[locale].askManager, callback_data: "manager" }];
+  if (!geminiConfigured()) {
+    await sendMessage(chatId, T[locale].aiOff, [managerBtn]);
+    return;
+  }
+  if (!(await limit(`tg-ai:${chatId}`, 20, 10 * 60 * 1000)).ok) {
+    await sendMessage(chatId, T[locale].slow);
+    return;
+  }
   void tg("sendChatAction", { chat_id: chatId, action: "typing" });
-  const turns: ChatTurn[] = [...history, { role: "user" as const, text }].slice(-HISTORY_TURNS);
+  const turns: ChatTurn[] = [...((chat_.history as ChatTurn[]) ?? []), { role: "user" as const, text }].slice(-HISTORY_TURNS);
   try {
-    const { reply, products } = await chat(locale, turns, null);
+    const { reply, products } = await chat(locale, turns, null, "telegram");
     const answer = reply || T[locale].aiError;
     const buttons: InlineButton[][] = products.map((p) => [{ text: `${p.title} — ${T[locale].open}`, web_app: { url: `${appUrl()}${p.url}` } }]);
-    buttons.push([{ text: T[locale].shop, web_app: { url: `${appUrl()}/${locale}` } }]);
+    buttons.push(managerBtn);
     await sendMessage(chatId, answer, buttons);
     await saveChat(chatId, { history: [...turns, { role: "model" as const, text: answer }].slice(-HISTORY_TURNS) });
   } catch (e) {
     console.error("[telegram] ai failed", e instanceof AssistantError ? e.kind : (e as Error).message);
-    await sendMessage(chatId, T[locale].aiError, shopButtons(locale));
+    await sendMessage(chatId, T[locale].aiError, [managerBtn]);
   }
 }
 
-export async function handleUpdate(update: TgUpdate): Promise<void> {
-  const msg = update.message;
-  if (!msg || msg.chat.type !== "private" || msg.from?.is_bot) return;
-  const chatId = msg.chat.id;
-  const guess: Locale = msg.from?.language_code === "uz" ? "uz" : "ru";
-  const state = await getChat(chatId, guess);
-  const locale = (state.locale === "uz" ? "uz" : "ru") as Locale;
-  const text = msg.text?.trim();
-
-  if (!text) {
-    await sendMessage(chatId, T[locale].textOnly);
+/** Client → managers: a header with who is writing, then the message itself (any type). */
+async function relayToManagers(msg: TgMessage, chat_: Chat, locale: Locale) {
+  const managers = await allManagerChatIds();
+  if (!managers.length) {
+    await saveChat(chat_.chatId, { mode: "ai" });
+    await sendMessage(chat_.chatId, T[locale].managerOff, [directButton(locale)]);
     return;
   }
+  const from = msg.from!;
+  const who = [from.first_name, from.last_name].filter(Boolean).join(" ") || "Клиент";
+  const header = `💬 ${who}${from.username ? ` (@${from.username})` : ""} · ${locale.toUpperCase()}\nОтветьте на это сообщение (Reply), чтобы написать клиенту.`;
+  const db = await getDb();
+  for (const m of managers) {
+    const ids: number[] = [];
+    if (msg.text) {
+      const sent = await tg<{ message_id: number }>("sendMessage", { chat_id: m, text: `${header}\n\n${msg.text}` });
+      if (sent) ids.push(sent.message_id);
+    } else {
+      const head = await tg<{ message_id: number }>("sendMessage", { chat_id: m, text: header });
+      if (head) ids.push(head.message_id);
+      const copy = await tg<{ message_id: number }>("copyMessage", { chat_id: m, from_chat_id: chat_.chatId, message_id: msg.message_id });
+      if (copy) ids.push(copy.message_id);
+    }
+    if (ids.length) {
+      await db
+        .insert(schema.telegramRelays)
+        .values(ids.map((id) => ({ managerChatId: m, managerMessageId: id, clientChatId: chat_.chatId })))
+        .onConflictDoNothing();
+    }
+  }
+  // Acknowledge once in a while, not after every single message.
+  if ((await limit(`tg-ack:${chat_.chatId}`, 1, 5 * 60 * 1000)).ok) await sendMessage(chat_.chatId, T[locale].sent);
+}
+
+// ---------- manager side
+
+/** A manager's Reply to a relayed message goes back to that client. Returns false if not a relay. */
+async function relayToClient(msg: TgMessage): Promise<boolean> {
+  const replyTo = msg.reply_to_message?.message_id;
+  if (!replyTo) return false;
+  const db = await getDb();
+  const relay = await db.query.telegramRelays.findFirst({
+    where: and(eq(schema.telegramRelays.managerChatId, msg.chat.id), eq(schema.telegramRelays.managerMessageId, replyTo)),
+  });
+  if (!relay) return false;
+  const client = await db.query.telegramChats.findFirst({ where: eq(schema.telegramChats.chatId, relay.clientChatId) });
+  const locale: Locale = client?.locale === "uz" ? "uz" : "ru";
+  let ok: unknown;
+  if (msg.text) ok = await sendMessage(relay.clientChatId, `${T[locale].fromManager} ${msg.text}`);
+  else {
+    await sendMessage(relay.clientChatId, T[locale].fromManager);
+    ok = await tg("copyMessage", { chat_id: relay.clientChatId, from_chat_id: msg.chat.id, message_id: msg.message_id });
+  }
+  await tg("setMessageReaction", { chat_id: msg.chat.id, message_id: msg.message_id, reaction: [{ type: "emoji", emoji: ok ? "👍" : "🤷" }] });
+  if (!ok) await sendMessage(msg.chat.id, "Не удалось доставить: клиент, возможно, остановил бота.");
+  return true;
+}
+
+const MANAGER_HELP =
+  "✅ Вы подключены как менеджер gremu.\n\n" +
+  "Сюда приходят: вопросы клиентов из бота, обращения с сайта и новые заказы.\n" +
+  "Чтобы ответить клиенту — нажмите на его сообщение и выберите «Ответить» (Reply). Можно отправлять текст, фото и файлы.";
+
+// ---------- entry points
+
+export async function handleUpdate(update: TgUpdate): Promise<void> {
+  if (update.callback_query) return handleCallback(update.callback_query);
+  const msg = update.message;
+  if (!msg?.from || msg.chat.type !== "private" || msg.from.is_bot) return;
+  const chatId = msg.chat.id;
+  const state = await loadChat(msg.from, chatId);
+  const locale: Locale = state.locale === "uz" ? "uz" : "ru";
+  const text = msg.text?.trim() ?? "";
+  const isManager = state.role === "manager";
+
+  // Managers: Reply = answer to a client.
+  if (isManager && (await relayToClient(msg))) return;
 
   const command = text.startsWith("/") ? text.split(/[\s@]/)[0].toLowerCase() : null;
-  switch (command) {
+  const action = command ? null : MENU.get(text);
+
+  switch (command ?? action) {
     case "/start":
+      await saveChat(chatId, { history: [], mode: "ai" });
+      await say(chatId, T[locale].welcome(msg.from.first_name ?? ""), locale);
+      if (isManager) await sendMessage(chatId, MANAGER_HELP);
+      else await showShop(chatId, locale);
+      return;
     case "/shop":
-      await saveChat(chatId, { history: [] });
-      await sendMessage(chatId, T[locale].welcome(msg.from?.first_name ?? ""), shopButtons(locale));
+    case "shop":
+      await showShop(chatId, locale);
       return;
     case "/orders":
+    case "orders":
       await listOrders(chatId, locale);
       return;
-    case "/lang": {
+    case "/info":
+    case "info":
+      await showInfo(chatId, locale);
+      return;
+    case "/manager":
+    case "manager":
+      await enterManagerMode(chatId, locale);
+      return;
+    case "/ai":
+    case "ai":
+      await saveChat(chatId, { mode: "ai" });
+      await say(chatId, T[locale].aiMode, locale);
+      return;
+    case "/lang":
+    case "lang": {
       const next: Locale = locale === "ru" ? "uz" : "ru";
       await saveChat(chatId, { locale: next, history: [] });
-      await sendMessage(chatId, T[next].lang, shopButtons(next));
+      await say(chatId, T[next].lang, next);
       return;
     }
     case "/reset":
-      await saveChat(chatId, { history: [] });
-      await sendMessage(chatId, T[locale].reset);
+      await saveChat(chatId, { history: [], mode: "ai" });
+      await say(chatId, T[locale].reset, locale);
+      return;
+    case "/help":
+      await say(chatId, isManager ? `${MANAGER_HELP}\n\n${T[locale].help}` : T[locale].help, locale);
       return;
     case "/id":
       await sendMessage(chatId, T[locale].id(chatId));
       return;
   }
-  await answerWithAI(chatId, locale, (state.history as ChatTurn[]) ?? [], text.slice(0, 1000));
+
+  if (isManager && text) {
+    // A manager typing without Reply: remind how answering works.
+    await sendMessage(chatId, MANAGER_HELP);
+    return;
+  }
+  if (state.mode === "manager") {
+    await relayToManagers(msg, state, locale);
+    return;
+  }
+  if (!text) {
+    await sendMessage(chatId, T[locale].textOnly, [[{ text: T[locale].askManager, callback_data: "manager" }]]);
+    return;
+  }
+  await answerWithAI(state, locale, text.slice(0, 1000));
+}
+
+async function handleCallback(cb: TgCallback) {
+  await tg("answerCallbackQuery", { callback_query_id: cb.id });
+  const chatId = cb.message?.chat.id;
+  if (!chatId || cb.message?.chat.type !== "private") return;
+  const state = await loadChat(cb.from, chatId);
+  const locale: Locale = state.locale === "uz" ? "uz" : "ru";
+  if (cb.data === "manager") await enterManagerMode(chatId, locale);
 }
 
 /** Tell the buyer and the managers about a new order (best effort; never throws). */
@@ -179,19 +419,18 @@ export async function notifyOrderTelegram(o: {
   customerName: string;
   customerPhone: string;
   telegramChatId: number | null;
-  managerChatIds: number[];
 }) {
-  const url = `${appUrl()}/${o.locale}/order/${o.orderNumber}?t=${guestToken(o.orderId)}`;
+  const link = url(o.locale, `/order/${o.orderNumber}?t=${guestToken(o.orderId)}`);
   const total = formatUZS(o.totalMinor, o.locale);
   try {
     if (o.telegramChatId) {
       const text =
         o.locale === "uz"
-          ? `✅ Buyurtma ${o.orderNumber} qabul qilindi. Summa: ${total}.\nMenejer tez orada mosligi va yetkazib berishni tasdiqlash uchun bogʻlanadi. Holatni /orders orqali kuzating.`
-          : `✅ Заказ ${o.orderNumber} принят. Сумма: ${total}.\nМенеджер скоро свяжется, чтобы подтвердить совместимость и доставку. Статус — командой /orders.`;
-      await sendMessage(o.telegramChatId, text, [[{ text: o.locale === "uz" ? "Buyurtmani ochish" : "Открыть заказ", web_app: { url } }]]);
+          ? `✅ Buyurtma ${o.orderNumber} qabul qilindi. Summa: ${total}.\nMenejer tez orada mosligi va yetkazib berishni tasdiqlash uchun bogʻlanadi. Holat — «📦 Buyurtmalarim».`
+          : `✅ Заказ ${o.orderNumber} принят. Сумма: ${total}.\nМенеджер скоро свяжется, чтобы подтвердить совместимость и доставку. Статус — «📦 Мои заказы».`;
+      await sendMessage(o.telegramChatId, text, [[{ text: T[o.locale].order, web_app: { url: link } }]]);
     }
-    for (const id of o.managerChatIds) {
+    for (const id of await allManagerChatIds()) {
       await sendMessage(
         id,
         `🆕 Новый заказ ${o.orderNumber}${o.telegramChatId ? " (из Telegram)" : ""}\nКлиент: ${o.customerName}, ${o.customerPhone}\nСумма: ${formatUZS(o.totalMinor, "ru")}`,
@@ -201,4 +440,27 @@ export async function notifyOrderTelegram(o: {
   } catch (e) {
     console.error("[telegram] order notify failed", o.orderNumber, (e as Error).message);
   }
+}
+
+/** Website inquiries ("contact a manager", forms) also go to the managers' Telegram. */
+export async function notifyInquiryTelegram(row: { id: string; source: string; name: string; phone: string | null; email: string | null; message: string; vehicle: string | null; sku: string | null }) {
+  const managers = await allManagerChatIds();
+  if (!managers.length) return false;
+  const text = [
+    `📨 ${row.source === "ai_handoff" ? "Вопрос из AI-помощника на сайте" : "Обращение с сайта"} ${row.id}`,
+    `Имя: ${row.name}`,
+    `Телефон: ${row.phone ?? "—"}`,
+    row.email ? `Email: ${row.email}` : "",
+    row.vehicle ? `Автомобиль: ${row.vehicle}` : "",
+    row.sku ? `Артикул: ${row.sku}` : "",
+    "",
+    row.message,
+  ]
+    .filter((l, i, a) => l || a[i - 1])
+    .join("\n");
+  let any = false;
+  for (const id of managers) {
+    if (await sendMessage(id, text.slice(0, 3900), [[{ text: "Открыть в админке", url: `${appUrl()}/ru/admin/inquiries` }]])) any = true;
+  }
+  return any;
 }

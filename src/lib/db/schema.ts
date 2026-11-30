@@ -1,4 +1,4 @@
-import { bigint, boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 /** Money columns hold integer tiyin (1/100 UZS) as bigint — never floats. */
 const money = (name: string) => bigint(name, { mode: "number" });
@@ -302,10 +302,34 @@ export const rateLimits = pgTable(
   (t) => [index("rate_limits_window_idx").on(t.windowStart)],
 );
 
-/** Telegram bot chats: language and a short AI conversation memory (last few turns). */
-export const telegramChats = pgTable("telegram_chats", {
-  chatId: bigint("chat_id", { mode: "number" }).primaryKey(),
-  locale: text("locale").notNull().default("ru"),
-  history: jsonb("history").$type<{ role: "user" | "model"; text: string }[]>().notNull().default([]),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+/**
+ * Telegram bot chats: language, short AI memory, and support state.
+ * mode: "ai" (AI answers) | "manager" (messages are relayed to the managers).
+ * role: "customer" | "manager" (managers are recognised by TELEGRAM_MANAGER_USERNAMES).
+ */
+export const telegramChats = pgTable(
+  "telegram_chats",
+  {
+    chatId: bigint("chat_id", { mode: "number" }).primaryKey(),
+    locale: text("locale").notNull().default("ru"),
+    history: jsonb("history").$type<{ role: "user" | "model"; text: string }[]>().notNull().default([]),
+    mode: text("mode").notNull().default("ai"),
+    role: text("role").notNull().default("customer"),
+    username: text("username"),
+    firstName: text("first_name"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("telegram_chats_role_idx").on(t.role)],
+);
+
+/** Which client a message in a manager chat belongs to, so a Reply goes back to that client. */
+export const telegramRelays = pgTable(
+  "telegram_relays",
+  {
+    managerChatId: bigint("manager_chat_id", { mode: "number" }).notNull(),
+    managerMessageId: integer("manager_message_id").notNull(),
+    clientChatId: bigint("client_chat_id", { mode: "number" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ name: "telegram_relays_pk", columns: [t.managerChatId, t.managerMessageId] })],
+);

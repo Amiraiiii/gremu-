@@ -28,7 +28,7 @@ async function main() {
   await call("setWebhook", {
     url: `${app}/api/telegram/webhook`,
     secret_token: secret,
-    allowed_updates: ["message"],
+    allowed_updates: ["message", "callback_query"],
     drop_pending_updates: true,
     max_connections: 20,
   });
@@ -36,16 +36,24 @@ async function main() {
 
   const commands = {
     ru: [
-      { command: "start", description: "Открыть магазин" },
+      { command: "start", description: "Меню" },
+      { command: "shop", description: "Магазин" },
       { command: "orders", description: "Мои заказы" },
+      { command: "manager", description: "Написать менеджеру" },
+      { command: "ai", description: "Вопрос AI-помощнику" },
+      { command: "info", description: "Доставка и оплата" },
       { command: "lang", description: "Oʻzbekcha / Русский" },
-      { command: "reset", description: "Начать разговор с AI заново" },
+      { command: "help", description: "Помощь" },
     ],
     uz: [
-      { command: "start", description: "Doʻkonni ochish" },
+      { command: "start", description: "Menyu" },
+      { command: "shop", description: "Doʻkon" },
       { command: "orders", description: "Buyurtmalarim" },
+      { command: "manager", description: "Menejerga yozish" },
+      { command: "ai", description: "AI-yordamchiga savol" },
+      { command: "info", description: "Yetkazish va toʻlov" },
       { command: "lang", description: "Русский / Oʻzbekcha" },
-      { command: "reset", description: "AI bilan suhbatni yangidan boshlash" },
+      { command: "help", description: "Yordam" },
     ],
   };
   await call("setMyCommands", { commands: commands.ru });
@@ -55,12 +63,12 @@ async function main() {
   await call("setMyShortDescription", { short_description: "Запчасти Hyundai и Kia в Узбекистане. Каталог, заказ и AI-помощник." });
   await call("setMyDescription", {
     description:
-      "gremu — запчасти для Hyundai и Kia в Узбекистане.\n\n🛒 Каталог и заказ прямо в Telegram\n🤖 AI-помощник подберёт деталь по машине или номеру\n📦 Статус заказов — командой /orders",
+      "gremu — запчасти для Hyundai и Kia в Узбекистане.\n\n🛒 Каталог и заказ прямо в Telegram\n🤖 AI-помощник подберёт деталь по машине или номеру\n📦 Статус заказов — «Мои заказы»\n👨‍💼 Живой менеджер — кнопка «Менеджер»",
   });
   await call("setMyDescription", {
     language_code: "uz",
     description:
-      "gremu — Oʻzbekistonda Hyundai va Kia uchun ehtiyot qismlar.\n\n🛒 Katalog va buyurtma bevosita Telegram’da\n🤖 AI-yordamchi qismni avtomobil yoki raqam boʻyicha topadi\n📦 Buyurtmalar holati — /orders",
+      "gremu — Oʻzbekistonda Hyundai va Kia uchun ehtiyot qismlar.\n\n🛒 Katalog va buyurtma bevosita Telegram’da\n🤖 AI-yordamchi qismni avtomobil yoki raqam boʻyicha topadi\n📦 Buyurtmalar holati — «Buyurtmalarim»\n👨‍💼 Jonli menejer — «Menejer» tugmasi",
   });
 }
 

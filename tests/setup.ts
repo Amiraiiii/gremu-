@@ -12,3 +12,7 @@ delete process.env.GOOGLE_CLIENT_ID;
 delete process.env.GOOGLE_CLIENT_SECRET;
 delete process.env.ADMIN_EMAILS;
 delete process.env.STAFF_EMAILS;
+delete process.env.TELEGRAM_BOT_TOKEN;
+delete process.env.TELEGRAM_WEBHOOK_SECRET;
+delete process.env.TELEGRAM_MANAGER_CHAT_IDS;
+delete process.env.TELEGRAM_MANAGER_USERNAMES;

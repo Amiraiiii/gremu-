@@ -47,7 +47,21 @@ export async function submitInquiry(
     .returning(); // throws → caller answers 500, nothing was promised
 
   const status = await deliver(row);
-  return { id: row.id, notified: status === "sent" };
+  const telegram = await notifyTelegram(row);
+  return { id: row.id, notified: status === "sent" || telegram };
+}
+
+/** Also post the inquiry to the managers' Telegram (best effort). */
+async function notifyTelegram(row: Row): Promise<boolean> {
+  try {
+    const { telegramConfigured } = await import("@/lib/telegram");
+    if (!telegramConfigured()) return false;
+    const { notifyInquiryTelegram } = await import("@/features/telegram/bot");
+    return await notifyInquiryTelegram(row);
+  } catch (e) {
+    console.error("[inquiries] telegram notify failed", row.id, (e as Error).message);
+    return false;
+  }
 }
 
 /** One delivery attempt; the result (and any error) is recorded on the row. */
