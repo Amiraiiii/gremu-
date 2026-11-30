@@ -9,6 +9,8 @@ import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
 import { SmoothScroll } from "@/components/motion/SmoothScroll";
 import { PublicOnly } from "@/components/layout/PublicOnly";
+import { Intro, bootScript } from "@/components/layout/Intro";
+import { Cursor } from "@/components/layout/Cursor";
 import { AssistantWidget } from "@/components/assistant/AssistantWidget";
 import { geminiConfigured } from "@/features/assistant/gemini";
 
@@ -48,8 +50,6 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-// Hides [data-reveal] elements only when JS runs and motion is allowed; a 2.5s fallback un-hides them.
-const motionBoot = `(function(){try{if(!matchMedia('(prefers-reduced-motion: reduce)').matches){var d=document.documentElement;d.classList.add('js-motion');setTimeout(function(){d.classList.remove('js-motion')},2500)}}catch(e){}})();`;
 
 export default async function LocaleLayout({
   children,
@@ -65,9 +65,10 @@ export default async function LocaleLayout({
   return (
     <html lang={locale} suppressHydrationWarning className={`${montserrat.variable} ${onest.variable} ${jetbrains.variable}`}>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: motionBoot }} />
+        <script dangerouslySetInnerHTML={{ __html: bootScript }} />
       </head>
       <body>
+        <Intro />
         <a
           href="#main"
           className="sr-only z-[100] rounded-md bg-cream px-4 py-3 font-semibold text-petrol-900 focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
@@ -82,6 +83,7 @@ export default async function LocaleLayout({
         <PublicOnly>
           <Footer locale={locale as Locale} t={t} />
           <AssistantWidget locale={locale as Locale} t={t.assistant} enabled={geminiConfigured()} />
+          <Cursor />
         </PublicOnly>
       </body>
     </html>

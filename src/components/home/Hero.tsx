@@ -29,9 +29,12 @@ export function Hero({ t }: { t: T }) {
 
       // Load entrance (any screen): the frame and the opening copy settle in once.
       mm.add("(prefers-reduced-motion: no-preference)", () => {
+        // When the first-visit intro plays, start as it lifts away (set by the boot script).
+        const wait = (window as unknown as { __gremuIntroDelay?: number }).__gremuIntroDelay ?? 0;
+        (window as unknown as { __gremuIntroDelay?: number }).__gremuIntroDelay = 0;
         gsap.set("[data-in]", { visibility: "visible" });
-        gsap.from("[data-lead], [data-cta]", { y: 18, opacity: 0, duration: 0.8, stagger: 0.12, delay: 0.6, ease: "power3.out" });
-        gsap.from("[data-cine-img]", { scale: 1.08, opacity: 0, duration: 1.6, ease: "power2.out" });
+        gsap.from("[data-lead], [data-cta]", { y: 18, opacity: 0, duration: 0.8, stagger: 0.12, delay: 0.6 + wait, ease: "power3.out" });
+        gsap.from("[data-cine-img]", { scale: 1.08, opacity: 0, duration: 1.6, delay: wait, ease: "power2.out" });
       });
 
       // Scroll-scrubbed journey on large screens.

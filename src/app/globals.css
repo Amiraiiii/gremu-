@@ -776,3 +776,155 @@ h4 {
 .drop-cine {
   filter: drop-shadow(0 2px 3px oklch(12% 0.02 222 / 0.7)) drop-shadow(0 8px 28px oklch(12% 0.02 222 / 0.65));
 }
+
+/* ---------- First-visit intro (see components/layout/Intro.tsx) ---------- */
+.intro {
+  display: none;
+}
+html.intro-on {
+  overflow: hidden;
+}
+html.intro-on .intro {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  background: var(--grad-brand);
+  background-color: var(--petrol-950);
+  will-change: transform;
+  animation: intro-lift 0.6s cubic-bezier(0.76, 0, 0.24, 1) 0.95s forwards;
+}
+.intro-inner {
+  display: grid;
+  justify-items: center;
+  gap: 22px;
+  animation: intro-inner-out 0.4s cubic-bezier(0.55, 0, 1, 0.45) 0.9s forwards;
+}
+.intro-logo {
+  width: min(320px, 64vw);
+  height: auto;
+  clip-path: inset(0 100% 0 0);
+  opacity: 0.2;
+  translate: 0 6px;
+  animation: intro-logo 0.75s cubic-bezier(0.22, 1, 0.36, 1) 0.05s forwards;
+}
+.intro-bar {
+  display: block;
+  width: min(200px, 46vw);
+  height: 2px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: oklch(94% 0.022 85 / 0.14);
+}
+.intro-bar > span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--glow), var(--cream));
+  transform: scaleX(0);
+  transform-origin: left;
+  animation: intro-bar 0.8s cubic-bezier(0.65, 0, 0.35, 1) 0.12s forwards;
+}
+@keyframes intro-logo {
+  to {
+    clip-path: inset(0 0 0 0);
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@keyframes intro-bar {
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes intro-inner-out {
+  to {
+    opacity: 0;
+    translate: 0 -28px;
+  }
+}
+@keyframes intro-lift {
+  to {
+    transform: translateY(-102%);
+    border-bottom-left-radius: 50% 14%;
+    border-bottom-right-radius: 50% 14%;
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html.intro-on .intro {
+    display: none;
+  }
+}
+
+/* ---------- Animated cursor (see components/layout/Cursor.tsx) ---------- */
+html.has-cursor,
+html.has-cursor a,
+html.has-cursor button,
+html.has-cursor label,
+html.has-cursor select,
+html.has-cursor summary,
+html.has-cursor [role="button"] {
+  cursor: none;
+}
+/* Text fields keep the native I-beam so typing and selecting text stay precise. */
+html.has-cursor input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]),
+html.has-cursor textarea,
+html.has-cursor [contenteditable="true"] {
+  cursor: text;
+}
+.cursor-dot,
+.cursor-ring {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 300;
+  pointer-events: none;
+  border-radius: 999px;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  will-change: transform;
+}
+html.has-cursor .cursor-dot,
+html.has-cursor .cursor-ring {
+  opacity: 1;
+}
+.cursor-dot {
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  background: var(--glow);
+  mix-blend-mode: difference;
+}
+.cursor-ring {
+  width: 36px;
+  height: 36px;
+  margin: -18px 0 0 -18px;
+  border: 1.5px solid oklch(80% 0.08 198 / 0.75);
+  transition:
+    opacity 0.25s ease,
+    width 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    margin 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.3s ease,
+    border-color 0.3s ease;
+}
+/* Over links and buttons: the ring grows and fills softly */
+.cursor-ring[data-state="hover"] {
+  width: 56px;
+  height: 56px;
+  margin: -28px 0 0 -28px;
+  border-color: oklch(80% 0.08 198 / 0.9);
+  background-color: oklch(80% 0.08 198 / 0.14);
+}
+/* Pressed: a quick squeeze */
+.cursor-ring[data-down="true"] {
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+}
+/* Over text fields the custom cursor steps aside */
+.cursor-ring[data-state="text"],
+.cursor-dot[data-state="text"] {
+  opacity: 0;
+}
