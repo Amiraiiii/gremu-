@@ -68,3 +68,5 @@ main().catch((e) => {
   console.error((e as Error).message);
   process.exit(1);
 });
+
+export {};
