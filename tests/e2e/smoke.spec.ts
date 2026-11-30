@@ -3,10 +3,10 @@ import { expect, test } from "@playwright/test";
 /** Smoke: the paths a customer must always be able to complete. */
 
 test("search → product → cart → checkout → order confirmation", async ({ page }) => {
-  await page.goto("/ru/search?q=GR-DEMO-001");
-  await page.getByRole("link", { name: /Фильтр масляный/ }).first().click();
+  await page.goto("/ru/search?q=56500N9000");
+  await page.getByRole("link", { name: /Ремень приводной/ }).first().click();
   await expect(page).toHaveURL(/\/ru\/products\//);
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Фильтр масляный");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Ремень приводной");
 
   await page.getByRole("button", { name: "В корзину" }).first().click();
   await expect(page.getByRole("button", { name: /Добавлено/ }).first()).toBeVisible();
@@ -27,7 +27,6 @@ test("search → product → cart → checkout → order confirmation", async ({
 
   await expect(page).toHaveURL(/\/ru\/order\/GR-\d{6}-[A-Z0-9]{4}\?t=/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Заказ оформлен");
-  await expect(page.getByText(/демо-товары/)).toBeVisible();
 });
 
 test("customer sign-in goes to Google (or says it is not configured)", async ({ page }) => {

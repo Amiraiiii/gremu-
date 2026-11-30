@@ -10,6 +10,8 @@ import { clientKey, limit } from "@/lib/rate-limit";
  * 6 requests/minute and 40/hour per client.
  */
 export const dynamic = "force-dynamic";
+// A tool-using answer can take several model rounds; give it room on Vercel.
+export const maxDuration = 60;
 
 const MAX_MSG = 1000;
 const bodySchema = z.object({

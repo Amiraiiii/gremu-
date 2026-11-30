@@ -409,25 +409,21 @@ h4 {
 }
 
 /* Accent words in headings: brand gradient with a light sweep (background-position is animated) */
+/* Each accent word rests on one even tone (so a phrase reads as one colour, not word-by-word
+   fades); a narrow band of light sits off-word at rest and sweeps across on entrance. */
 .text-grad-on-dark,
 .text-grad-on-light {
-  background-size: 220% 100%;
+  background-size: 320% 100%;
   background-position: 0% 50%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 .text-grad-on-dark {
-  background-image: linear-gradient(100deg, var(--cream) 0%, var(--glow) 30%, var(--cream) 55%, var(--cream-2) 100%);
+  background-image: linear-gradient(100deg, var(--glow) 0%, var(--glow) 40%, var(--cream) 50%, var(--glow) 60%, var(--glow) 100%);
 }
 .text-grad-on-light {
-  background-image: linear-gradient(
-    100deg,
-    var(--petrol-800) 0%,
-    var(--petrol-400) 30%,
-    var(--petrol-700) 55%,
-    var(--petrol-900) 100%
-  );
+  background-image: linear-gradient(100deg, var(--petrol-600) 0%, var(--petrol-600) 40%, var(--petrol-400) 50%, var(--petrol-600) 60%, var(--petrol-600) 100%);
 }
 
 /* Editorial display sizes — grotesk, medium weight, mixed case, tight tracking */
@@ -435,8 +431,8 @@ h4 {
   font-family: var(--font-display);
   font-weight: 500;
   font-size: clamp(2.9rem, 7.4vw, 8.4rem);
-  line-height: 0.94;
-  letter-spacing: -0.05em;
+  line-height: 0.96;
+  letter-spacing: -0.035em;
   text-wrap: balance;
   overflow-wrap: normal;
 }

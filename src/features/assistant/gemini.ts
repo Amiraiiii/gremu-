@@ -11,7 +11,8 @@ import { runTool, TOOL_DECLARATIONS, type CardProduct } from "./tools";
  * Models are tried in order: when one is retired (404), overloaded (503) or out of quota (429),
  * the next one answers. Override with GEMINI_MODEL="model-a,model-b". Checked 2026-11-24.
  */
-const DEFAULT_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash"];
+// Flash-Lite first: it answers in ~1 s and is rarely overloaded; the larger models are fallbacks.
+const DEFAULT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash"];
 const MAX_TOOL_ROUNDS = 4;
 
 export function geminiConfigured(): boolean {
@@ -68,7 +69,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function call(body: unknown): Promise<{ parts: Part[]; finishReason?: string }> {
   let res: Response | undefined;
-  // Per model: one retry on 503/429 (traffic spikes); then fall through to the next model.
+  let timedOut = false;
+  // Per model: one retry on 503/429 (traffic spikes); a hang or network error skips straight to
+  // the next model, so one stuck model never takes the whole chat down.
   outer: for (const model of models()) {
     for (let attempt = 0; attempt < 2; attempt++) {
       if (attempt) await sleep(1200);
@@ -78,10 +81,13 @@ async function call(body: unknown): Promise<{ parts: Part[]; finishReason?: stri
           headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY!.trim() },
           body: JSON.stringify(body),
           cache: "no-store",
-          signal: AbortSignal.timeout(25_000),
+          signal: AbortSignal.timeout(12_000),
         });
       } catch (e) {
-        throw new AssistantError((e as Error).name === "TimeoutError" ? "timeout" : "upstream");
+        timedOut ||= (e as Error).name === "TimeoutError";
+        console.warn(`[assistant] ${model} ${timedOut ? "timed out" : "unreachable"}, switching model`);
+        res = undefined;
+        break;
       }
       if (res.ok) break outer;
       if (res.status === 404) break; // retired model → next one
@@ -89,7 +95,7 @@ async function call(body: unknown): Promise<{ parts: Part[]; finishReason?: stri
       console.warn(`[assistant] ${model} answered ${res.status}, ${attempt ? "switching model" : "retrying"}`);
     }
   }
-  if (!res) throw new AssistantError("upstream");
+  if (!res) throw new AssistantError(timedOut ? "timeout" : "upstream");
   if (!res.ok) {
     console.error("[assistant] gemini http", res.status, (await res.text().catch(() => "")).slice(0, 300));
     throw new AssistantError("upstream");
