@@ -68,9 +68,15 @@ export function Heading({
     { scope: root },
   );
 
+  // The mask and the gradient box both reach below the baseline (padding, cancelled by a negative
+  // margin so line spacing is unchanged); otherwise descenders like "y" are cut off or left unpainted.
   const word = (w: string, key: string, isAccent: boolean) => (
-    <span key={key} className="inline-block overflow-hidden pb-[0.08em] align-bottom">
-      <span data-w {...(isAccent ? { "data-accent-word": "" } : {})} className={`inline-block ${isAccent ? grad : ""}`}>
+    <span key={key} className="-mb-[0.18em] inline-block overflow-hidden pb-[0.26em] align-bottom">
+      <span
+        data-w
+        {...(isAccent ? { "data-accent-word": "" } : {})}
+        className={`inline-block ${isAccent ? `${grad} -mb-[0.24em] pb-[0.24em]` : ""}`}
+      >
         {w}
       </span>
     </span>
