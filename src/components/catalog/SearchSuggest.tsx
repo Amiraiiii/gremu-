@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { Locale } from "@/i18n/config";
 import { formatUZS } from "@/lib/format";
 import { SearchIcon } from "@/components/ui/icons";
@@ -28,6 +29,8 @@ export function SearchSuggest({ locale, defaultValue, placeholder, inputId }: { 
   const [active, setActive] = useState(-1);
   const [loaded, setLoaded] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const [rect, setRect] = useState<{ top: number; left: number; width: number } | null>(null);
 
   useEffect(() => {
     const term = q.trim();
@@ -57,7 +60,8 @@ export function SearchSuggest({ locale, defaultValue, placeholder, inputId }: { 
 
   useEffect(() => {
     const close = (e: PointerEvent) => {
-      if (!box.current?.contains(e.target as Node)) setOpen(false);
+      const t = e.target as Node;
+      if (!box.current?.contains(t) && !pop.current?.contains(t)) setOpen(false);
     };
     document.addEventListener("pointerdown", close);
     return () => document.removeEventListener("pointerdown", close);
@@ -65,6 +69,22 @@ export function SearchSuggest({ locale, defaultValue, placeholder, inputId }: { 
 
   const show = open && q.trim().length >= 2 && loaded;
   const t = L[locale];
+
+  // The hero clips its overflow, so the list is drawn in a portal, pinned under the field.
+  useLayoutEffect(() => {
+    if (!show) return;
+    const place = () => {
+      const r = box.current?.getBoundingClientRect();
+      if (r) setRect({ top: r.bottom + 8, left: r.left, width: r.width });
+    };
+    place();
+    window.addEventListener("scroll", place, { passive: true });
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", place);
+      window.removeEventListener("resize", place);
+    };
+  }, [show]);
 
   return (
     <div ref={box} className="relative flex-1">
@@ -103,8 +123,12 @@ export function SearchSuggest({ locale, defaultValue, placeholder, inputId }: { 
         aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
         className="h-14 w-full rounded-full bg-paper pr-4 pl-12 text-ink outline-none focus-visible:ring-2 focus-visible:ring-focus"
       />
-      {show && (
-        <div className="absolute inset-x-0 top-[calc(100%+0.5rem)] z-30 overflow-hidden rounded-[22px] bg-paper text-ink shadow-xl ring-1 ring-line">
+      {show && rect && createPortal(
+        <div
+          ref={pop}
+          style={{ position: "fixed", top: rect.top, left: rect.left, width: rect.width }}
+          className="z-[60] overflow-hidden rounded-[22px] bg-paper text-ink shadow-xl ring-1 ring-line"
+        >
           {items.length ? (
             <ul id={listId} role="listbox" className="max-h-[min(420px,60svh)] overflow-y-auto py-2">
               {items.map((it, i) => (
@@ -136,11 +160,16 @@ export function SearchSuggest({ locale, defaultValue, placeholder, inputId }: { 
             <p className="px-4 py-4 text-sm text-ink-2">{t.none}</p>
           )}
           {total > items.length && (
-            <button type="submit" className="w-full border-t border-line px-4 py-3 text-left text-sm font-medium text-petrol-700 hover:bg-paper-2">
+            <button
+              type="button"
+              onClick={() => box.current?.closest("form")?.requestSubmit()}
+              className="w-full border-t border-line px-4 py-3 text-left text-sm font-medium text-petrol-700 hover:bg-paper-2"
+            >
               {t.all(total)} →
             </button>
           )}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
