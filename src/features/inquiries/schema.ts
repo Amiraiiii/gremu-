@@ -56,7 +56,7 @@ export type Inquiry = {
   id: string;
   createdAt: string;
   status: (typeof INQUIRY_STATUSES)[number];
-  source: "contact_form" | "fitment_request" | "ai_handoff";
+  source: "contact_form" | "fitment_request" | "ai_handoff" | "quick_order" | "photo_search";
   name: string;
   phone: string | null;
   email: string | null;

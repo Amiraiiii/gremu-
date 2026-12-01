@@ -24,7 +24,7 @@ const STATUS_TONE: Record<string, string> = {
   in_progress: "bg-warn/15 text-ink ring-warn/35",
   closed: "bg-paper-2 text-ink-2 ring-line",
 };
-const SOURCE: Record<string, string> = { contact_form: "Форма связи", fitment_request: "Подбор детали", ai_handoff: "AI-помощник" };
+const SOURCE: Record<string, string> = { contact_form: "Форма связи", fitment_request: "Подбор детали", ai_handoff: "AI-помощник", quick_order: "Заказ в 1 клик" };
 const TOPIC: Record<string, string> = { general: "Общий вопрос", fitment: "Подбор", order: "Заказ", other: "Другое" };
 const EMAIL: Record<string, { label: string; tone: string }> = {
   sent: { label: "Письмо отправлено", tone: "text-ok" },

@@ -6,10 +6,39 @@ import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/ru";
 import { formatUZS } from "@/lib/format";
 import { CloseIcon } from "@/components/ui/icons";
+import { ASK_EVENT, type AskDetail } from "./AskAiButton";
 
 type T = Dictionary["assistant"];
 type Card = { sku: string; title: string; url: string; priceMinor: number; availability: string; isDemo: boolean };
-type Msg = { role: "user" | "model"; text: string; products?: Card[]; error?: boolean };
+type Msg = { role: "user" | "model"; text: string; products?: Card[]; error?: boolean; image?: string };
+type Photo = { mimeType: "image/jpeg"; data: string; preview: string };
+
+const PHOTO = {
+  ru: { button: "Фото детали", ask: "Что это за деталь? Найдите её в каталоге.", bad: "Не удалось прочитать фото. Попробуйте другое." },
+  uz: { button: "Qism fotosi", ask: "Bu qanday qism? Uni katalogdan toping.", bad: "Fotoni oʻqib boʻlmadi. Boshqasini sinab koʻring." },
+} as const;
+
+/** Shrink a photo in the browser (max 1024 px, JPEG) so it uploads fast on mobile data. */
+async function shrink(file: File): Promise<Photo> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((ok, fail) => {
+      const i = new Image();
+      i.onload = () => ok(i);
+      i.onerror = fail;
+      i.src = url;
+    });
+    const scale = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.8);
+    return { mimeType: "image/jpeg", data: dataUrl.split(",")[1], preview: dataUrl };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 
 const STORE = "gremu-assistant-v1";
 const MAX = 1000;
@@ -39,6 +68,8 @@ export function AssistantWidget({ locale, t, enabled }: { locale: Locale; t: T; 
   const field = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const p = PHOTO[locale];
 
   useEffect(() => {
     try {
@@ -48,7 +79,8 @@ export function AssistantWidget({ locale, t, enabled }: { locale: Locale; t: T; 
   }, []);
   useEffect(() => {
     try {
-      sessionStorage.setItem(STORE, JSON.stringify(messages.slice(-30)));
+      // Photos stay in memory only.
+      sessionStorage.setItem(STORE, JSON.stringify(messages.slice(-30).map((m) => ({ ...m, image: undefined }))));
     } catch {}
     list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [messages, busy]);
@@ -66,19 +98,50 @@ export function AssistantWidget({ locale, t, enabled }: { locale: Locale; t: T; 
     return () => document.removeEventListener("keydown", onKey);
   }, [open, view]);
 
-  const send = async (e?: FormEvent) => {
+  // "Ask AI" buttons elsewhere on the site: open the chat and ask (or pick a photo).
+  const sendRef = useRef<typeof send | null>(null);
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      const d = (e as CustomEvent<AskDetail>).detail ?? {};
+      setOpen(true);
+      setView(enabled ? "chat" : "handoff");
+      if (!enabled) return;
+      if (d.photo) requestAnimationFrame(() => fileInput.current?.click());
+      else if (d.text) void sendRef.current?.(undefined, { text: d.text });
+    };
+    window.addEventListener(ASK_EVENT, onAsk);
+    return () => window.removeEventListener(ASK_EVENT, onAsk);
+  }, [enabled]);
+
+  const onPhoto = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const photo = await shrink(file);
+      await send(undefined, { text: input.trim() || p.ask, photo });
+      setInput("");
+    } catch {
+      setMessages((m) => [...m, { role: "model", text: p.bad, error: true }]);
+    }
+    if (fileInput.current) fileInput.current.value = "";
+  };
+
+  const send = async (e?: FormEvent, override?: { text?: string; photo?: Photo }) => {
     e?.preventDefault();
-    const text = input.trim();
+    const text = (override?.text ?? input).trim() || (override?.photo ? p.ask : "");
     if (!text || busy || text.length > MAX) return;
     const history: Msg[] = [...messages.filter((m) => !m.error), { role: "user", text }];
-    setMessages((m) => [...m, { role: "user", text }]);
-    setInput("");
+    setMessages((m) => [...m, { role: "user", text, image: override?.photo?.preview }]);
+    if (override?.text === undefined) setInput("");
     setBusy(true);
     try {
       const res = await fetch("/api/assistant/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ locale, messages: history.map(({ role, text }) => ({ role, text })) }),
+        body: JSON.stringify({
+          locale,
+          messages: history.map(({ role, text }) => ({ role, text })),
+          ...(override?.photo ? { image: { mimeType: override.photo.mimeType, data: override.photo.data } } : {}),
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.ok) {
@@ -92,6 +155,8 @@ export function AssistantWidget({ locale, t, enabled }: { locale: Locale; t: T; 
     }
     setBusy(false);
   };
+
+  sendRef.current = send;
 
   return (
     <>
@@ -151,6 +216,10 @@ export function AssistantWidget({ locale, t, enabled }: { locale: Locale; t: T; 
                             : "rounded-tl-md bg-paper-2 text-ink ring-1 ring-line"
                       }`}
                     >
+                      {m.image && (
+                        // eslint-disable-next-line @next/next/no-img-element -- local preview of the user's photo
+                        <img src={m.image} alt="" className="mb-2 max-h-40 rounded-lg" />
+                      )}
                       {m.text}
                     </div>
                     {m.products && m.products.length > 0 && (
@@ -212,6 +281,27 @@ export function AssistantWidget({ locale, t, enabled }: { locale: Locale; t: T; 
                     aria-describedby={input.length > MAX - 100 ? `${id}-count` : undefined}
                     className="field max-h-32 min-h-14 resize-none py-2.5 text-[16px] leading-snug"
                   />
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                    onChange={(e) => void onPhoto(e.target.files?.[0])}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInput.current?.click()}
+                    disabled={busy}
+                    aria-label={p.button}
+                    title={p.button}
+                    className="grid size-12 shrink-0 place-items-center rounded-full text-petrol-800 ring-1 ring-line transition-colors hover:bg-paper-2 disabled:opacity-50"
+                  >
+                    <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                      <path d="M4 8h3l2-3h6l2 3h3v11H4z" strokeLinejoin="round" />
+                      <circle cx="12" cy="13" r="3.5" />
+                    </svg>
+                  </button>
                   <button type="submit" disabled={busy || !input.trim()} className="btn btn-primary h-12 shrink-0 px-4">
                     {t.send}
                   </button>

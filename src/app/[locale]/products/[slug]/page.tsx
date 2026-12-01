@@ -8,6 +8,9 @@ import { formatDate, formatUZS } from "@/lib/format";
 import { PageHero } from "@/components/catalog/CatalogView";
 import { ProductCard, ProductVisual } from "@/components/catalog/ProductCard";
 import { AddToCart } from "@/components/catalog/AddToCart";
+import { QuickOrder } from "@/components/catalog/QuickOrder";
+import { AskAiButton } from "@/components/assistant/AskAiButton";
+import { RecentlyViewed, TrackView } from "@/components/catalog/RecentlyViewed";
 import { AvailabilityBadge, DemoBadge, FitmentBadge } from "@/components/catalog/Badges";
 import { ArrowRight } from "@/components/ui/icons";
 
@@ -103,9 +106,16 @@ export default async function ProductPage({ params }: Props) {
                 {c.checkFit}
                 <ArrowRight className="size-4" />
               </Link>
-              <span className="inline-flex h-14 items-center justify-center rounded-full px-5 text-sm text-muted ring-1 ring-line ring-dashed" aria-disabled="true">
-                {c.askAi} · {c.soon}
-              </span>
+              <QuickOrder productId={product.id} locale={locale} disabled={product.availability === "out_of_stock"} />
+              <AskAiButton
+                label={c.askAi}
+                question={
+                  locale === "uz"
+                    ? `${product.title.uz} (${product.sku}) haqida: mening avtomobilimga mos keladimi va nimaga eʼtibor berish kerak?`
+                    : `Расскажите про ${product.title.ru} (${product.sku}): подойдёт ли на мою машину и на что обратить внимание?`
+                }
+              />
+              <TrackView id={product.id} />
             </div>
             <div className="grid gap-4 border-t border-line pt-6 text-sm sm:grid-cols-2">
               <div>
@@ -193,6 +203,7 @@ export default async function ProductPage({ params }: Props) {
           </div>
         </section>
       )}
+      <RecentlyViewed locale={locale} exclude={product.id} />
     </>
   );
 }

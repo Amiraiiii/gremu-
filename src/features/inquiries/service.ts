@@ -9,7 +9,7 @@ type Row = typeof schema.inquiries.$inferSelect;
 export type InquiryStatus = (typeof INQUIRY_STATUSES)[number];
 export const isInquiryStatus = (s: string): s is InquiryStatus => (INQUIRY_STATUSES as readonly string[]).includes(s);
 
-const SOURCE_LABEL: Record<string, string> = { contact_form: "форма связи", fitment_request: "подбор детали", ai_handoff: "AI-помощник" };
+const SOURCE_LABEL: Record<string, string> = { contact_form: "форма связи", fitment_request: "подбор детали", ai_handoff: "AI-помощник", quick_order: "заказ в 1 клик" };
 const MAX_ATTEMPTS = 5;
 
 function newId(now: number) {
@@ -76,7 +76,7 @@ async function deliver(row: Row): Promise<Row["emailStatus"]> {
   try {
     const res = await getEmailProvider().send({
       to,
-      subject: `gremu: ${row.source === "ai_handoff" ? "вопрос из AI-помощника" : row.topic === "fitment" ? "подбор детали" : "новое обращение"} ${row.id}`,
+      subject: `gremu: ${row.source === "quick_order" ? "заказ в 1 клик" : row.source === "ai_handoff" ? "вопрос из AI-помощника" : row.topic === "fitment" ? "подбор детали" : "новое обращение"} ${row.id}`,
       replyTo: row.email ?? undefined,
       text: [
         `Обращение ${row.id} — ${SOURCE_LABEL[row.source] ?? row.source}, тема: ${row.topic}`,

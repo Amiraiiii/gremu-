@@ -6,7 +6,8 @@ import { catalog } from "@/features/catalog/repository";
 import { parseCatalogQuery } from "@/features/catalog/query";
 import { CatalogListing, PageHero } from "@/components/catalog/CatalogView";
 import { ProductCard } from "@/components/catalog/ProductCard";
-import { SearchIcon } from "@/components/ui/icons";
+import { SearchSuggest } from "@/components/catalog/SearchSuggest";
+import { PhotoSearchButton } from "@/components/assistant/PhotoSearchButton";
 
 // Filters come from the URL, so these pages render per request.
 export const dynamic = "force-dynamic";
@@ -45,22 +46,12 @@ export default async function SearchPage({ params, searchParams }: Props) {
           <label htmlFor="s-q" className="sr-only">
             {t.catalog.searchLabel}
           </label>
-          <div className="relative flex-1">
-            <SearchIcon className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted" />
-            <input
-              id="s-q"
-              name="q"
-              defaultValue={q.q ?? ""}
-              placeholder={t.catalog.searchLabel}
-              autoComplete="off"
-              spellCheck={false}
-              className="h-14 w-full rounded-full bg-paper pr-4 pl-12 text-ink outline-none focus-visible:ring-2 focus-visible:ring-focus"
-            />
-          </div>
+          <SearchSuggest locale={locale} defaultValue={q.q ?? ""} placeholder={t.catalog.searchLabel} inputId="s-q" />
           <button type="submit" className="h-14 rounded-full bg-cream px-6 font-medium text-petrol-900 transition-transform hover:-translate-y-px">
             {t.catalog.searchCta}
           </button>
         </form>
+        <PhotoSearchButton locale={locale} />
       </PageHero>
 
       {oem && (

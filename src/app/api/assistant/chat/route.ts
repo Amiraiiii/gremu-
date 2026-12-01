@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { rejectNonJson } from "@/lib/http";
 import { z } from "zod";
-import { AssistantError, chat, geminiConfigured } from "@/features/assistant/gemini";
+import { AssistantError, chat, geminiConfigured, type ChatTurn } from "@/features/assistant/gemini";
 import { clientKey, limit } from "@/lib/rate-limit";
 
 /**
@@ -21,6 +21,10 @@ const bodySchema = z.object({
     .min(1)
     .max(40),
   vehicle: z.string().trim().max(80).optional(),
+  /** Optional photo with the last message (resized in the browser; ~1.4 MB of base64 at most). */
+  image: z
+    .object({ mimeType: z.enum(["image/jpeg", "image/png", "image/webp"]), data: z.string().regex(/^[A-Za-z0-9+/=]+$/).max(1_400_000) })
+    .optional(),
 });
 
 export async function POST(req: Request) {
@@ -49,7 +53,8 @@ export async function POST(req: Request) {
   if (turns[0].role !== "user") turns = turns.slice(1);
 
   try {
-    const result = await chat(locale, turns, vehicle || null);
+    const withPhoto: ChatTurn[] = parsed.data.image ? [...turns.slice(0, -1), { ...turns[turns.length - 1], image: parsed.data.image }] : turns;
+    const result = await chat(locale, withPhoto, vehicle || null);
     if (!result.reply) return NextResponse.json({ ok: false, error: "empty" }, { status: 502 });
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {

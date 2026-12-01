@@ -1,6 +1,6 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
-import { AssistantError, chat, geminiConfigured, type ChatTurn } from "@/features/assistant/gemini";
+import { AssistantError, chat, geminiConfigured, type ChatImage, type ChatTurn } from "@/features/assistant/gemini";
 import { guestToken } from "@/features/orders/service";
 import type { Locale } from "@/i18n/config";
 import { INFO_SLUGS, PENDING_LABEL, getInfoPage, type InfoSlug } from "@/content/info-pages";
@@ -41,7 +41,7 @@ type TgMessage = {
   from?: TgUser;
   text?: string;
   caption?: string;
-  photo?: unknown[];
+  photo?: { file_id: string; width: number; height: number; file_size?: number }[];
   document?: unknown;
   voice?: unknown;
   video?: unknown;
@@ -83,7 +83,7 @@ const T = {
     fromManager: "👨‍💼 Менеджер:",
     info: "Доставка, оплата, возврат и ответы на частые вопросы:",
     infoButtons: { delivery: "🚚 Доставка", payment: "💳 Оплата", returns: "↩️ Возврат", faq: "❓ Вопросы", contact: "📞 Контакты" },
-    textOnly: "Напишите вопрос текстом или нажмите «👨‍💼 Менеджер», чтобы отправить фото менеджеру.",
+    textOnly: "Напишите вопрос текстом или пришлите фото детали — AI попробует её найти. Или нажмите «👨‍💼 Менеджер».",
     lang: "Язык: русский.",
     reset: "Начали заново. Чем помочь?",
     id: (id: number) => `ID этого чата: ${id}`,
@@ -118,7 +118,7 @@ const T = {
     fromManager: "👨‍💼 Menejer:",
     info: "Yetkazib berish, toʻlov, qaytarish va koʻp beriladigan savollar:",
     infoButtons: { delivery: "🚚 Yetkazish", payment: "💳 Toʻlov", returns: "↩️ Qaytarish", faq: "❓ Savollar", contact: "📞 Aloqa" },
-    textOnly: "Savolni matn bilan yozing yoki fotoni menejerga yuborish uchun «👨‍💼 Menejer»ni bosing.",
+    textOnly: "Savolni matn bilan yozing yoki qism fotosini yuboring — AI uni topishga harakat qiladi. Yoki «👨‍💼 Menejer»ni bosing.",
     lang: "Til: oʻzbekcha.",
     reset: "Qaytadan boshladik. Qanday yordam beray?",
     id: (id: number) => `Ushbu chat ID: ${id}`,
@@ -313,7 +313,26 @@ async function enterManagerMode(chatId: number, locale: Locale) {
   await say(chatId, T[locale].managerOn, locale);
 }
 
-async function answerWithAI(chat_: Chat, locale: Locale, text: string) {
+/** Download a Telegram photo (the largest size up to ~1280 px) as base64 for the AI. */
+async function photoForAI(photo: NonNullable<TgMessage["photo"]>): Promise<ChatImage | null> {
+  const sizes = [...photo].sort((a, b) => a.width - b.width);
+  const pick = [...sizes].reverse().find((p) => Math.max(p.width, p.height) <= 1280) ?? sizes[0];
+  if (!pick || (pick.file_size ?? 0) > 5_000_000) return null;
+  const file = await tg<{ file_path?: string }>("getFile", { file_id: pick.file_id });
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  if (!file?.file_path || !token) return null;
+  try {
+    const res = await fetch(`https://api.telegram.org/file/bot${token}/${file.file_path}`, { signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > 5_000_000) return null;
+    return { mimeType: "image/jpeg", data: buf.toString("base64") };
+  } catch {
+    return null;
+  }
+}
+
+async function answerWithAI(chat_: Chat, locale: Locale, text: string, image?: ChatImage) {
   const chatId = chat_.chatId;
   const managerBtn: InlineButton[] = [{ text: T[locale].askManager, callback_data: "manager" }];
   if (!geminiConfigured()) {
@@ -327,7 +346,9 @@ async function answerWithAI(chat_: Chat, locale: Locale, text: string) {
   void tg("sendChatAction", { chat_id: chatId, action: "typing" });
   const turns: ChatTurn[] = [...((chat_.history as ChatTurn[]) ?? []), { role: "user" as const, text }].slice(-HISTORY_TURNS);
   try {
-    const { reply, products } = await chat(locale, turns, null, "telegram");
+    // The photo goes with this question only; the stored history keeps the text.
+    const ask = image ? [...turns.slice(0, -1), { ...turns[turns.length - 1], image }] : turns;
+    const { reply, products } = await chat(locale, ask, null, "telegram");
     const answer = reply || T[locale].aiError;
     const buttons: InlineButton[][] = products.map((p) => [{ text: `${p.title} — ${T[locale].open}`, web_app: { url: `${appUrl()}${p.url}` } }]);
     buttons.push(managerBtn);
@@ -541,6 +562,16 @@ export async function handleUpdate(update: TgUpdate): Promise<void> {
     await relayToManagers(msg, state, locale);
     return;
   }
+  if (!text && msg.photo?.length) {
+    // A photo of a part: the AI tries to recognise it and find it in the catalog.
+    void tg("sendChatAction", { chat_id: chatId, action: "typing" });
+    const image = await photoForAI(msg.photo);
+    if (image) {
+      const q = msg.caption?.trim().slice(0, 500) || (locale === "uz" ? "Bu qanday qism? Uni katalogdan toping." : "Что это за деталь? Найдите её в каталоге.");
+      await answerWithAI(state, locale, `📷 ${q}`, image);
+      return;
+    }
+  }
   if (!text) {
     await sendMessage(chatId, T[locale].textOnly, [[{ text: T[locale].askManager, callback_data: "manager" }]]);
     return;
@@ -653,7 +684,7 @@ export async function notifyInquiryTelegram(row: { id: string; source: string; n
   const managers = await allManagerChatIds();
   if (!managers.length) return false;
   const text = [
-    `📨 ${row.source === "ai_handoff" ? "Вопрос из AI-помощника на сайте" : "Обращение с сайта"} ${row.id}`,
+    `${row.source === "quick_order" ? "⚡ ЗАКАЗ В 1 КЛИК — перезвоните клиенту" : row.source === "ai_handoff" ? "📨 Вопрос из AI-помощника на сайте" : "📨 Обращение с сайта"} ${row.id}`,
     `Имя: ${row.name}`,
     `Телефон: ${row.phone ?? "—"}`,
     row.email ? `Email: ${row.email}` : "",
