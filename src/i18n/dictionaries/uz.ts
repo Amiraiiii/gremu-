@@ -184,6 +184,10 @@ const uz: Dictionary = {
     photoNote: "Qism rasmini fayl xotirasi ulangandan soʻng biriktirish mumkin boʻladi. Hozircha qismdagi raqamni yozing yoki uni tasvirlang.",
     channels: "Boshqa aloqa usullari",
     channelsPending: "Telefon, manzil va messenjerlar doʻkon tasdiqlaganidan soʻng paydo boʻladi.",
+    phoneLabel: "Menejer telefoni",
+    managerLabel: "Menejer",
+    botLabel: "Katalog va AI bilan bot",
+    addressPending: "Manzil va ish vaqti doʻkon tasdiqlagandan soʻng paydo boʻladi.",
   },
   cart: {
     title: "Savat",
@@ -544,6 +548,7 @@ const uz: Dictionary = {
     faq: "Savollar",
     contactsTitle: "Aloqa",
     contactsPending: "Kontaktlar tasdiqlangandan soʻng paydo boʻladi",
+    bot: "Bot",
     disclaimer:
       "gremu — mustaqil doʻkon. Hyundai yoki Kia rasmiy dileri emas. Marka nomlari faqat qismlarning qoʻllanilishini koʻrsatish uchun ishlatiladi.",
     rights: "gremu",

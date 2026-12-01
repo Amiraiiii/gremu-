@@ -243,4 +243,38 @@ describe("Telegram bot", () => {
     await handleUpdate(press(CLIENT, "i", 55));
     expect(String(calls.find((c) => c.method === "editMessageText")?.body.text)).toContain("Доставка, оплата");
   });
+
+  it("a manager phone shared by its owner makes the chat a manager; a forwarded contact does not", async () => {
+    const PHONE_USER = 6006;
+    const fromPhoneUser = { id: PHONE_USER, first_name: "Phone", username: "someone_else", language_code: "ru" };
+    const up = (extra: Record<string, unknown>): TgUpdate => ({
+      update_id: uid++,
+      message: { message_id: uid++, chat: { id: PHONE_USER, type: "private" }, from: fromPhoneUser, ...extra } as TgUpdate["message"],
+    });
+
+    calls = [];
+    await handleUpdate(up({ text: "/login" }));
+    expect(JSON.stringify(sentTo(PHONE_USER))).toContain("request_contact");
+
+    // Someone forwards the manager's contact card: user_id is not the sender — no access.
+    calls = [];
+    await handleUpdate(up({ contact: { phone_number: "+998 90 962 00 07", user_id: 12345 } }));
+    await handleUpdate(up({ text: "📋 Новые заказы" }));
+    expect(JSON.stringify(sentTo(PHONE_USER))).not.toContain("ml:active");
+
+    // The owner shares their own number.
+    calls = [];
+    await handleUpdate(up({ contact: { phone_number: "998909620007", user_id: PHONE_USER } }));
+    expect(JSON.stringify(sentTo(PHONE_USER))).toContain("Номер подтверждён");
+    expect(JSON.stringify(sentTo(PHONE_USER))).toContain("📋 Новые заказы");
+    calls = [];
+    await handleUpdate(up({ text: "📋 Новые заказы" }));
+    expect(JSON.stringify(sentTo(PHONE_USER))).toContain("ml:active");
+  });
+
+  it("contacts in the bot show the manager phone", async () => {
+    calls = [];
+    await handleUpdate(press(CLIENT, "i:contact", 56));
+    expect(JSON.stringify(calls)).toContain("+998 90 962 00 07");
+  });
 });

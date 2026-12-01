@@ -7,7 +7,8 @@ import { INFO_SLUGS, PENDING_LABEL, getInfoPage, type InfoSlug } from "@/content
 import { getDb, schema } from "@/lib/db";
 import { formatUZS } from "@/lib/format";
 import { limit } from "@/lib/rate-limit";
-import { appUrl, managerChatIds, managerContactUrl, managerUsernames, sendMessage, tg, type InlineButton } from "@/lib/telegram";
+import { appUrl, managerChatIds, managerContactUrl, managerPhones, managerUsernames, phoneDigits, sendMessage, tg, type InlineButton } from "@/lib/telegram";
+import { SHOP_CONTACTS } from "@/config/shop";
 import {
   askedText,
   customerCancel,
@@ -44,7 +45,7 @@ type TgMessage = {
   document?: unknown;
   voice?: unknown;
   video?: unknown;
-  contact?: { phone_number: string; first_name?: string };
+  contact?: { phone_number: string; first_name?: string; user_id?: number };
   location?: unknown;
   reply_to_message?: { message_id: number };
 };
@@ -187,26 +188,36 @@ const directButton = (locale: Locale): InlineButton[] => [{ text: T[locale].dire
 
 // ---------- state
 
-async function loadChat(from: TgUser, chatId: number): Promise<Chat> {
+/** Manager if the username is listed, or the phone this user shared with the bot is a manager phone. */
+function managerBy(username: string | undefined, phone: string | null | undefined): boolean {
+  if (managerUsernames().includes((username ?? "").toLowerCase())) return true;
+  return Boolean(phone && managerPhones().includes(phone));
+}
+
+async function loadChat(from: TgUser, chatId: number, sharedPhone?: string): Promise<Chat> {
   const db = await getDb();
-  const isManager = managerUsernames().includes((from.username ?? "").toLowerCase());
+  const existing = await db.query.telegramChats.findFirst({ where: eq(schema.telegramChats.chatId, chatId) });
+  const phone = sharedPhone ?? existing?.phone ?? null;
+  // Re-evaluated on every message: removing a username/phone from the lists demotes the chat.
+  const role = managerBy(from.username, phone) ? "manager" : "customer";
   const guess: Locale = from.language_code === "uz" ? "uz" : "ru";
   const [row] = await db
     .insert(schema.telegramChats)
-    .values({ chatId, locale: guess, username: from.username ?? null, firstName: from.first_name ?? null, role: isManager ? "manager" : "customer" })
+    .values({ chatId, locale: guess, username: from.username ?? null, firstName: from.first_name ?? null, phone, role })
     .onConflictDoUpdate({
       target: schema.telegramChats.chatId,
-      set: {
-        username: from.username ?? null,
-        firstName: from.first_name ?? null,
-        // A username listed as manager promotes the chat; removing it from the list demotes it.
-        role: isManager ? "manager" : "customer",
-        updatedAt: sql`now()`,
-      },
+      set: { username: from.username ?? null, firstName: from.first_name ?? null, phone, role, updatedAt: sql`now()` },
     })
     .returning();
   return row;
 }
+
+/** Keyboard with one button that shares the user's own phone with the bot. */
+const sharePhoneKeyboard = (locale: Locale) => ({
+  keyboard: [[{ text: locale === "uz" ? "📱 Raqamni yuborish" : "📱 Отправить мой номер", request_contact: true }]],
+  resize_keyboard: true,
+  one_time_keyboard: true,
+});
 
 async function saveChat(chatId: number, patch: Partial<Pick<Chat, "locale" | "history" | "mode">>) {
   const db = await getDb();
@@ -267,8 +278,8 @@ async function showInfoPage(chatId: number, locale: Locale, slug: string, editId
   if (slug === "contact") {
     const text =
       locale === "uz"
-        ? `📞 Aloqa\n\nMenejer Telegram’da: @${managerContactUrl().split("/").pop()}\nSavolingizni shu yerda yozing — «👨‍💼 Menejer» tugmasini bosing, javob shu chatga keladi.`
-        : `📞 Контакты\n\nМенеджер в Telegram: @${managerContactUrl().split("/").pop()}\nНапишите вопрос прямо здесь — нажмите «👨‍💼 Менеджер», ответ придёт в этот чат.`;
+        ? `📞 Aloqa\n\nMenejer telefoni: ${SHOP_CONTACTS.managerPhone}\nMenejer Telegram’da: @${SHOP_CONTACTS.managerTelegram}\n\nSavolingizni shu yerda yozing — «👨‍💼 Menejer» tugmasini bosing, javob shu chatga keladi.`
+        : `📞 Контакты\n\nТелефон менеджера: ${SHOP_CONTACTS.managerPhone}\nМенеджер в Telegram: @${SHOP_CONTACTS.managerTelegram}\n\nНапишите вопрос прямо здесь — нажмите «👨‍💼 Менеджер», ответ придёт в этот чат.`;
     await edit(chatId, text, [[{ text: T[locale].askManager, callback_data: "manager" }], directButton(locale), back], editId);
     return;
   }
@@ -388,10 +399,23 @@ export async function handleUpdate(update: TgUpdate): Promise<void> {
   const msg = update.message;
   if (!msg?.from || msg.chat.type !== "private" || msg.from.is_bot) return;
   const chatId = msg.chat.id;
-  const state = await loadChat(msg.from, chatId);
+  // The user's OWN contact (not a forwarded one) is a verified phone from Telegram.
+  const ownPhone = msg.contact && msg.contact.user_id === msg.from.id ? phoneDigits(msg.contact.phone_number) : undefined;
+  const wasManager = (await getDb().then((db) => db.query.telegramChats.findFirst({ where: eq(schema.telegramChats.chatId, chatId) })))?.role === "manager";
+  const state = await loadChat(msg.from, chatId, ownPhone);
   const locale: Locale = state.locale === "uz" ? "uz" : "ru";
   const text = msg.text?.trim() ?? "";
   const isManager = state.role === "manager" || managerChatIds().includes(chatId);
+
+  if (ownPhone && isManager && !wasManager) {
+    await saveChat(chatId, { mode: "ai" });
+    await say(chatId, `✅ Номер подтверждён.\n\n${MANAGER_HELP}`, locale, true);
+    return;
+  }
+  if (ownPhone && state.mode !== "manager") {
+    await say(chatId, locale === "uz" ? "✅ Raqam saqlandi." : "✅ Номер сохранён.", locale, isManager);
+    return;
+  }
 
   // Managers: Reply = answer to a client.
   if (isManager && (await relayToClient(msg))) return;
@@ -445,6 +469,18 @@ export async function handleUpdate(update: TgUpdate): Promise<void> {
     case "/reset":
       await saveChat(chatId, { history: [], mode: "ai" });
       await say(chatId, T[locale].reset, locale, isManager);
+      return;
+    case "/login":
+      if (isManager) await say(chatId, MANAGER_HELP, locale, true);
+      else
+        await tg("sendMessage", {
+          chat_id: chatId,
+          text:
+            locale === "uz"
+              ? "Menejer sifatida kirish uchun telefon raqamingizni yuboring (pastdagi tugma). Raqam roʻyxatda boʻlsa, buyurtmalar va mijozlar savollari shu yerga keladi."
+              : "Чтобы войти как менеджер, отправьте свой номер кнопкой ниже. Если номер в списке менеджеров, сюда начнут приходить заказы и вопросы клиентов.",
+          reply_markup: sharePhoneKeyboard(locale),
+        });
       return;
     case "/menu":
       await say(chatId, isManager ? MANAGER_HELP : T[locale].help, locale, isManager);
@@ -571,8 +607,8 @@ export async function notifyOrderTelegram(o: {
     if (o.telegramChatId) {
       const text =
         o.locale === "uz"
-          ? `✅ Buyurtma ${o.orderNumber} qabul qilindi. Summa: ${total}.\nMenejer tez orada mosligi va yetkazib berishni tasdiqlash uchun bogʻlanadi. Holat — «📦 Buyurtmalarim».`
-          : `✅ Заказ ${o.orderNumber} принят. Сумма: ${total}.\nМенеджер скоро свяжется, чтобы подтвердить совместимость и доставку. Статус — «📦 Мои заказы».`;
+          ? `✅ Buyurtma ${o.orderNumber} qabul qilindi. Summa: ${total}.\nMenejer tez orada ${SHOP_CONTACTS.managerPhone} raqamidan mosligi va yetkazib berishni tasdiqlash uchun bogʻlanadi. Holat — «📦 Buyurtmalarim».`
+          : `✅ Заказ ${o.orderNumber} принят. Сумма: ${total}.\nМенеджер скоро свяжется с номера ${SHOP_CONTACTS.managerPhone}, чтобы подтвердить совместимость и доставку. Статус — «📦 Мои заказы».`;
       await sendMessage(o.telegramChatId, text, [[{ text: T[o.locale].order, web_app: { url: link } }]]);
     }
     for (const id of await allManagerChatIds()) await managerNewOrder(id, o.orderNumber);

@@ -317,6 +317,8 @@ export const telegramChats = pgTable(
     role: text("role").notNull().default("customer"),
     username: text("username"),
     firstName: text("first_name"),
+    /** Own phone the user shared with the bot (digits only); a manager phone makes the chat a manager. */
+    phone: text("phone"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("telegram_chats_role_idx").on(t.role)],

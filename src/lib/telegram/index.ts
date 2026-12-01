@@ -30,6 +30,17 @@ export function managerUsernames(): string[] {
     .filter(Boolean);
 }
 
+/** Digits only, so "+998 90 962-00-07" and "998909620007" compare equal. */
+export const phoneDigits = (p: string) => p.replace(/\D/g, "");
+
+/** Phones (any format) whose Telegram account becomes a manager after sharing it with the bot. */
+export function managerPhones(): string[] {
+  return (process.env.TELEGRAM_MANAGER_PHONES ?? "+998909620007")
+    .split(",")
+    .map((p) => phoneDigits(p))
+    .filter((p) => p.length >= 9);
+}
+
 /** Public link to write to the manager directly (fallback when nobody is connected to the bot). */
 export function managerContactUrl(): string {
   const first = (process.env.TELEGRAM_MANAGER_USERNAMES ?? "Amii_rra").split(",")[0].trim().replace(/^@/, "");
