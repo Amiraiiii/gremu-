@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { AssistantError, chat, geminiConfigured, type ChatTurn } from "@/features/assistant/gemini";
 import { guestToken } from "@/features/orders/service";
 import type { Locale } from "@/i18n/config";
+import { INFO_SLUGS, PENDING_LABEL, getInfoPage, type InfoSlug } from "@/content/info-pages";
 import { getDb, schema } from "@/lib/db";
 import { formatUZS } from "@/lib/format";
 import { limit } from "@/lib/rate-limit";
@@ -237,14 +238,48 @@ async function showShop(chatId: number, locale: Locale) {
   ]);
 }
 
-async function showInfo(chatId: number, locale: Locale) {
+/** Info menu: every button answers right in the chat (the message is replaced), no website. */
+function infoMenu(locale: Locale): InlineButton[][] {
   const b = T[locale].infoButtons;
-  await sendMessage(chatId, T[locale].info, [
-    [{ text: b.delivery, web_app: { url: url(locale, "/delivery") } }, { text: b.payment, web_app: { url: url(locale, "/payment") } }],
-    [{ text: b.returns, web_app: { url: url(locale, "/returns") } }, { text: b.faq, web_app: { url: url(locale, "/faq") } }],
-    [{ text: b.contact, web_app: { url: url(locale, "/contact") } }],
-    directButton(locale),
-  ]);
+  return [
+    [{ text: b.delivery, callback_data: "i:delivery" }, { text: b.payment, callback_data: "i:payment" }],
+    [{ text: b.returns, callback_data: "i:returns" }, { text: b.faq, callback_data: "i:faq" }],
+    [{ text: b.contact, callback_data: "i:contact" }],
+    [{ text: T[locale].askManager, callback_data: "manager" }],
+  ];
+}
+
+async function edit(chatId: number, text: string, buttons: InlineButton[][], editId?: number) {
+  if (editId) {
+    const ok = await tg("editMessageText", { chat_id: chatId, message_id: editId, text, reply_markup: { inline_keyboard: buttons }, link_preview_options: { is_disabled: true } });
+    if (ok) return;
+  }
+  await sendMessage(chatId, text, buttons);
+}
+
+async function showInfo(chatId: number, locale: Locale, editId?: number) {
+  await edit(chatId, T[locale].info, infoMenu(locale), editId);
+}
+
+/** One info page as a chat message, from the same content as the website pages. */
+async function showInfoPage(chatId: number, locale: Locale, slug: string, editId?: number) {
+  const back: InlineButton[] = [{ text: locale === "uz" ? "⬅️ Orqaga" : "⬅️ Назад", callback_data: "i" }];
+  if (slug === "contact") {
+    const text =
+      locale === "uz"
+        ? `📞 Aloqa\n\nMenejer Telegram’da: @${managerContactUrl().split("/").pop()}\nSavolingizni shu yerda yozing — «👨‍💼 Menejer» tugmasini bosing, javob shu chatga keladi.`
+        : `📞 Контакты\n\nМенеджер в Telegram: @${managerContactUrl().split("/").pop()}\nНапишите вопрос прямо здесь — нажмите «👨‍💼 Менеджер», ответ придёт в этот чат.`;
+    await edit(chatId, text, [[{ text: T[locale].askManager, callback_data: "manager" }], directButton(locale), back], editId);
+    return;
+  }
+  if (!(INFO_SLUGS as readonly string[]).includes(slug)) return showInfo(chatId, locale, editId);
+  const page = getInfoPage(locale, slug as InfoSlug);
+  const icon: Record<string, string> = { delivery: "🚚", payment: "💳", returns: "↩️", faq: "❓", privacy: "🔒" };
+  const parts = [`${icon[slug] ?? "ℹ️"} ${page.title}`, page.lead];
+  for (const s of page.sections) {
+    parts.push(`${slug === "faq" ? "❔" : "▪️"} ${s.heading}${s.pending ? ` (${PENDING_LABEL[locale].toLowerCase()})` : ""}\n${s.body.join("\n")}`);
+  }
+  await edit(chatId, parts.join("\n\n").slice(0, 3900), [[{ text: T[locale].askManager, callback_data: "manager" }], back], editId);
 }
 
 async function enterManagerMode(chatId: number, locale: Locale) {
@@ -464,6 +499,10 @@ async function handleCallback(cb: TgCallback) {
   switch (kind) {
     case "manager":
       await enterManagerMode(chatId, locale);
+      break;
+    case "i":
+      if (arg) await showInfoPage(chatId, locale, arg, editId);
+      else await showInfo(chatId, locale, editId);
       break;
     // customer
     case "ol":

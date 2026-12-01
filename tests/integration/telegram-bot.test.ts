@@ -218,4 +218,29 @@ describe("Telegram bot", () => {
     await handleUpdate(msg(MANAGER, n));
     expect(JSON.stringify(sentTo(MANAGER))).toContain(`s:${n}:new:confirmed`);
   });
+
+  it("delivery & payment answers inside Telegram, without opening the website", async () => {
+    await handleUpdate(msg(CLIENT, "🌐 Русский")); // back to Russian after the language test
+    calls = [];
+    await handleUpdate(msg(CLIENT, "ℹ️ Доставка и оплата"));
+    const menu = JSON.stringify(sentTo(CLIENT));
+    expect(menu).toContain("i:delivery");
+    expect(menu).not.toContain("web_app");
+
+    for (const [slug, title] of [["delivery", "Доставка"], ["payment", "Оплата"], ["returns", "Возврат"], ["faq", "вопрос"]]) {
+      calls = [];
+      await handleUpdate(press(CLIENT, "i:" + slug, 55));
+      const page = calls.find((c) => c.method === "editMessageText");
+      expect(page?.body.message_id).toBe(55);
+      expect(String(page?.body.text)).toContain(title);
+      expect(JSON.stringify(page?.body.reply_markup)).not.toContain("web_app");
+      expect(JSON.stringify(page?.body.reply_markup)).toContain('"callback_data":"i"');
+    }
+    calls = [];
+    await handleUpdate(press(CLIENT, "i:contact", 55));
+    expect(JSON.stringify(calls)).toContain("@Amii_rra");
+    calls = [];
+    await handleUpdate(press(CLIENT, "i", 55));
+    expect(String(calls.find((c) => c.method === "editMessageText")?.body.text)).toContain("Доставка, оплата");
+  });
 });
