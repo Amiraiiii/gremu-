@@ -128,11 +128,24 @@ const T = {
 
 type Action = keyof (typeof T)["ru"]["menu"] | "m_new" | "m_active";
 const MANAGER_MENU = { m_new: "📋 Новые заказы", m_active: "📦 В работе" } as const;
+/** Button text without emoji/punctuation, lowercase: "📋 Новые заказы" and "новые заказы" match. */
+const norm = (s: string) => s.replace(/[^\p{L}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim().toLowerCase();
 /** Menu label (either language, plus the manager buttons) → action. */
-const MENU = new Map<string, Action>([
+const MENU_RAW = new Map<string, Action>([
   ...(["ru", "uz"] as const).flatMap((l) => (Object.entries(T[l].menu) as [Action, string][]).map(([a, label]) => [label, a] as [string, Action])),
   ...(Object.entries(MANAGER_MENU) as [Action, string][]).map(([a, label]) => [label, a] as [string, Action]),
 ]);
+const MENU = new Map<string, Action>([...MENU_RAW].map(([label, a]) => [norm(label), a]));
+/** Short typed words that also open a menu item. */
+const WORDS: Record<string, Action> = {
+  меню: "shop", магазин: "shop", каталог: "shop", заказы: "orders", "мои заказы": "orders", менеджер: "manager", оператор: "manager",
+  "новые": "m_new", "новые заказы": "m_new", "в работе": "m_active", "активные заказы": "m_active", "заказы в работе": "m_active",
+  "doʻkon": "shop", buyurtmalarim: "orders", menejer: "manager",
+};
+const menuAction = (text: string): Action | undefined => {
+  const n = norm(text);
+  return MENU.get(n) ?? WORDS[n];
+};
 
 const url = (locale: Locale, path = "") => `${appUrl()}/${locale}${path}`;
 const ORDER_NO = /\bGR-\d{6}-[A-Z0-9]{4}\b/i;
@@ -349,13 +362,13 @@ export async function handleUpdate(update: TgUpdate): Promise<void> {
   if (isManager && (await relayToClient(msg))) return;
 
   const command = text.startsWith("/") ? text.split(/[\s@]/)[0].toLowerCase() : null;
-  const action = command ? null : MENU.get(text);
+  const action = command ? null : menuAction(text);
 
   switch (command ?? action) {
     case "/start":
       await saveChat(chatId, { history: [], mode: "ai" });
       await say(chatId, T[locale].welcome(msg.from.first_name ?? ""), locale, isManager);
-      if (isManager) await sendMessage(chatId, MANAGER_HELP);
+      if (isManager) await say(chatId, MANAGER_HELP, locale, true);
       else await showShop(chatId, locale);
       return;
     case "/shop":
@@ -385,18 +398,21 @@ export async function handleUpdate(update: TgUpdate): Promise<void> {
     case "/ai":
     case "ai":
       await saveChat(chatId, { mode: "ai" });
-      await say(chatId, T[locale].aiMode, locale);
+      await say(chatId, T[locale].aiMode, locale, isManager);
       return;
     case "/lang":
     case "lang": {
       const next: Locale = locale === "ru" ? "uz" : "ru";
       await saveChat(chatId, { locale: next, history: [] });
-      await say(chatId, T[next].lang, next);
+      await say(chatId, T[next].lang, next, isManager);
       return;
     }
     case "/reset":
       await saveChat(chatId, { history: [], mode: "ai" });
-      await say(chatId, T[locale].reset, locale);
+      await say(chatId, T[locale].reset, locale, isManager);
+      return;
+    case "/menu":
+      await say(chatId, isManager ? MANAGER_HELP : T[locale].help, locale, isManager);
       return;
     case "/help":
       await say(chatId, isManager ? `${MANAGER_HELP}\n\n${T[locale].help}` : T[locale].help, locale, isManager);
@@ -416,7 +432,7 @@ export async function handleUpdate(update: TgUpdate): Promise<void> {
 
   if (isManager && text) {
     // A manager typing without Reply: remind how answering works.
-    await sendMessage(chatId, MANAGER_HELP);
+    await say(chatId, MANAGER_HELP, locale, true);
     return;
   }
   if (state.mode === "manager") {

@@ -36,7 +36,8 @@ async function main() {
 
   const commands = {
     ru: [
-      { command: "start", description: "Меню" },
+      { command: "menu", description: "Показать кнопки меню" },
+      { command: "start", description: "Начать сначала" },
       { command: "shop", description: "Магазин" },
       { command: "orders", description: "Мои заказы" },
       { command: "manager", description: "Написать менеджеру" },
@@ -46,7 +47,8 @@ async function main() {
       { command: "help", description: "Помощь" },
     ],
     uz: [
-      { command: "start", description: "Menyu" },
+      { command: "menu", description: "Menyu tugmalari" },
+      { command: "start", description: "Boshidan boshlash" },
       { command: "shop", description: "Doʻkon" },
       { command: "orders", description: "Buyurtmalarim" },
       { command: "manager", description: "Menejerga yozish" },

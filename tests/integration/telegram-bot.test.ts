@@ -209,6 +209,12 @@ describe("Telegram bot", () => {
     await handleUpdate(msg(MANAGER, "📋 Новые заказы"));
     expect(JSON.stringify(sentTo(MANAGER))).toContain(`m:${n}`);
     calls = [];
+    await handleUpdate(msg(MANAGER, "новые заказы")); // typed by hand, no emoji
+    expect(JSON.stringify(sentTo(MANAGER))).toContain(`m:${n}`);
+    calls = [];
+    await handleUpdate(msg(MANAGER, "что-то непонятное"));
+    expect(JSON.stringify(sentTo(MANAGER))).toContain("📋 Новые заказы"); // help comes with the keyboard
+    calls = [];
     await handleUpdate(msg(MANAGER, n));
     expect(JSON.stringify(sentTo(MANAGER))).toContain(`s:${n}:new:confirmed`);
   });
