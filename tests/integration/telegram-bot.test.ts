@@ -277,4 +277,14 @@ describe("Telegram bot", () => {
     await handleUpdate(press(CLIENT, "i:contact", 56));
     expect(JSON.stringify(calls)).toContain("+998 90 962 00 07");
   });
+
+  it("the manager link t.me/<bot>?start=login asks for the phone right away", async () => {
+    const NEW_USER = 6101;
+    calls = [];
+    await handleUpdate({
+      update_id: uid++,
+      message: { message_id: uid++, chat: { id: NEW_USER, type: "private" }, from: { id: NEW_USER, first_name: "Mgr" }, text: "/start login" },
+    });
+    expect(JSON.stringify(sentTo(NEW_USER))).toContain("request_contact");
+  });
 });

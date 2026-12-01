@@ -423,7 +423,9 @@ export async function handleUpdate(update: TgUpdate): Promise<void> {
   const command = text.startsWith("/") ? text.split(/[\s@]/)[0].toLowerCase() : null;
   const action = command ? null : menuAction(text);
 
-  switch (command ?? action) {
+  // Deep link t.me/<bot>?start=login (for managers without a username): open straight at /login.
+  const startArg = command === "/start" ? text.split(/\s+/)[1] : undefined;
+  switch (startArg === "login" ? "/login" : (command ?? action)) {
     case "/start":
       await saveChat(chatId, { history: [], mode: "ai" });
       await say(chatId, T[locale].welcome(msg.from.first_name ?? ""), locale, isManager);
