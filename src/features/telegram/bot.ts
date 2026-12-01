@@ -228,16 +228,27 @@ async function saveChat(chatId: number, patch: Partial<Pick<Chat, "locale" | "hi
 }
 
 /** Manager chats: from TELEGRAM_MANAGER_CHAT_IDS plus managers who pressed /start. */
+/**
+ * Manager chats in delivery order: managers who signed in with a manager phone first (the shop's
+ * manager), then managers recognised by username (the owner), then TELEGRAM_MANAGER_CHAT_IDS.
+ * Everyone gets every client message, order and inquiry — only the order differs.
+ */
 export async function allManagerChatIds(): Promise<number[]> {
-  const ids = new Set(managerChatIds());
+  const byPhone: number[] = [];
+  const byName: number[] = [];
   try {
     const db = await getDb();
-    const rows = await db.select({ id: schema.telegramChats.chatId }).from(schema.telegramChats).where(eq(schema.telegramChats.role, "manager"));
-    for (const r of rows) ids.add(r.id);
+    const rows = await db
+      .select({ id: schema.telegramChats.chatId, phone: schema.telegramChats.phone })
+      .from(schema.telegramChats)
+      .where(eq(schema.telegramChats.role, "manager"))
+      .orderBy(schema.telegramChats.chatId);
+    const phones = managerPhones();
+    for (const r of rows) (r.phone && phones.includes(r.phone) ? byPhone : byName).push(r.id);
   } catch (e) {
     console.warn("[telegram] manager lookup failed", (e as Error).message);
   }
-  return [...ids];
+  return [...new Set([...byPhone, ...byName, ...managerChatIds()])];
 }
 
 // ---------- customer actions
@@ -382,7 +393,25 @@ async function relayToClient(msg: TgMessage): Promise<boolean> {
     ok = await tg("copyMessage", { chat_id: relay.clientChatId, from_chat_id: msg.chat.id, message_id: msg.message_id });
   }
   await tg("setMessageReaction", { chat_id: msg.chat.id, message_id: msg.message_id, reaction: [{ type: "emoji", emoji: ok ? "👍" : "🤷" }] });
-  if (!ok) await sendMessage(msg.chat.id, "Не удалось доставить: клиент, возможно, остановил бота.");
+  if (!ok) {
+    await sendMessage(msg.chat.id, "Не удалось доставить: клиент, возможно, остановил бота.");
+    return true;
+  }
+  // Let the other managers know this client has been answered, so nobody replies twice.
+  const author = msg.from?.first_name || (msg.from?.username ? `@${msg.from.username}` : "Менеджер");
+  const who = client?.firstName || (client?.username ? `@${client.username}` : "клиенту");
+  const preview = msg.text ? `: ${msg.text.slice(0, 300)}` : " (фото/файл)";
+  for (const m of await allManagerChatIds()) {
+    if (m === msg.chat.id) continue;
+    const sent = await tg<{ message_id: number }>("sendMessage", { chat_id: m, text: `↪️ ${author} ответил(а) ${who}${preview}` });
+    // A Reply to this notice also reaches the same client.
+    if (sent) {
+      await db
+        .insert(schema.telegramRelays)
+        .values({ managerChatId: m, managerMessageId: sent.message_id, clientChatId: relay.clientChatId })
+        .onConflictDoNothing();
+    }
+  }
   return true;
 }
 

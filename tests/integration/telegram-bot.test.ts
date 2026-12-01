@@ -287,4 +287,28 @@ describe("Telegram bot", () => {
     });
     expect(JSON.stringify(sentTo(NEW_USER))).toContain("request_contact");
   });
+
+  it("client questions go to the phone manager first, then to the owner; a reply is shown to the other", async () => {
+    // 6006 signed in by phone in an earlier test; 7007 (Amii_rra) by username.
+    await handleUpdate(msg(CLIENT, "👨‍💼 Менеджер"));
+    calls = [];
+    await handleUpdate(msg(CLIENT, "Есть фильтр на Elantra 2018?"));
+    const order = calls.filter((c) => c.method === "sendMessage" && String(c.body.text).includes("Elantra")).map((c) => c.body.chat_id);
+    expect(order.slice(0, 2)).toEqual([6006, MANAGER]);
+
+    const toPhoneManager = calls.find((c) => c.body.chat_id === 6006 && String(c.body.text).includes("Elantra"))!;
+    calls = [];
+    await handleUpdate({
+      update_id: uid++,
+      message: {
+        message_id: uid++,
+        chat: { id: 6006, type: "private" },
+        from: { id: 6006, first_name: "Phone", username: "someone_else" },
+        text: "Есть, 120 000 сум",
+        reply_to_message: { message_id: toPhoneManager.id },
+      },
+    });
+    expect(JSON.stringify(sentTo(CLIENT))).toContain("Есть, 120 000 сум");
+    expect(String(sentTo(MANAGER).find((c) => c.method === "sendMessage")?.body.text)).toContain("↪️ Phone ответил(а)");
+  });
 });
