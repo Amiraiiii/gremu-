@@ -1,5 +1,6 @@
 import "server-only";
 import { and, asc, count, desc, eq, ilike, or, type SQL } from "drizzle-orm";
+import { after } from "next/server";
 import { getDb, schema } from "@/lib/db";
 
 export const ORDER_STATUSES = ["new", "confirmed", "processing", "ready", "shipped", "completed", "cancelled"] as const;
@@ -68,6 +69,31 @@ export type StatusChangeResult = { ok: true } | { ok: false; error: "not_found" 
  * else changed it meanwhile, the update is refused instead of silently overwriting.
  */
 export async function changeOrderStatus(input: { number: string; to: OrderStatus; expected: string; note?: string; actor: string }): Promise<StatusChangeResult> {
+  const res = await applyStatus(input);
+  if (res.ok) notifyTelegram(input.number, input.to, input.actor);
+  return res;
+}
+
+/** Tell the customer's Telegram chat (and managers on a customer cancel), after the response. */
+function notifyTelegram(number: string, to: OrderStatus, actor: string) {
+  const task = async () => {
+    try {
+      const { telegramConfigured } = await import("@/lib/telegram");
+      if (!telegramConfigured()) return;
+      const { notifyStatusChange } = await import("@/features/telegram/orders");
+      await notifyStatusChange(number, to, actor);
+    } catch (e) {
+      console.error("[orders] telegram status notice failed", number, (e as Error).message);
+    }
+  };
+  try {
+    after(task);
+  } catch {
+    void task(); // outside a request (tests, CLI)
+  }
+}
+
+async function applyStatus(input: { number: string; to: OrderStatus; expected: string; note?: string; actor: string }): Promise<StatusChangeResult> {
   const db = await getDb();
   return db.transaction(async (tx) => {
     const order = await tx.query.orders.findFirst({ where: eq(schema.orders.orderNumber, input.number) });

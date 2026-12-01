@@ -47,3 +47,30 @@ export function removeFromCart(id: string) {
 export function cartCount(): number {
   return readCart().reduce((s, r) => s + r.qty, 0);
 }
+
+/**
+ * "Repeat order" links: /cart?add=<productId>:<qty>&add=… put those items in the cart (a quantity
+ * already there is raised to at least the requested one, so opening the link twice does not
+ * double it), then the parameter is removed from the address. Prices are re-quoted as usual.
+ */
+export function applyCartLink(): boolean {
+  const params = new URLSearchParams(window.location.search);
+  const adds = params.getAll("add").slice(0, 50);
+  if (!adds.length) return false;
+  const cart = readCart();
+  for (const a of adds) {
+    const i = a.lastIndexOf(":");
+    const id = (i > 0 ? a.slice(0, i) : a).trim();
+    const n = i > 0 ? Number(a.slice(i + 1)) : 1;
+    const qty = Number.isInteger(n) && n > 0 ? Math.min(n, 99) : 1;
+    if (!id || id.length > 64) continue;
+    const row = cart.find((r) => r.id === id);
+    if (row) row.qty = Math.max(row.qty, qty);
+    else cart.push({ id, qty });
+  }
+  params.delete("add");
+  const qs = params.toString();
+  window.history.replaceState(window.history.state, "", window.location.pathname + (qs ? `?${qs}` : "") + window.location.hash);
+  writeCart(cart);
+  return true;
+}

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/ru";
 import type { Quote } from "@/features/cart/quote";
-import { CART_EVENT, readCart, removeFromCart, setQty, writeCart } from "@/features/cart/client";
+import { CART_EVENT, applyCartLink, readCart, removeFromCart, setQty, writeCart } from "@/features/cart/client";
 import { formatUZS } from "@/lib/format";
 import { PartIcon } from "@/components/home/PartIcons";
 import Image from "next/image";
@@ -56,6 +56,7 @@ export function CartView({ locale, t }: { locale: Locale; t: T }) {
   }, [locale, t.cart.removedMissing]);
 
   useEffect(() => {
+    applyCartLink(); // "repeat order" links from the Telegram bot
     refresh();
     const onChange = () => refresh();
     window.addEventListener(CART_EVENT, onChange);

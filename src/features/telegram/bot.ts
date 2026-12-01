@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { AssistantError, chat, geminiConfigured, type ChatTurn } from "@/features/assistant/gemini";
 import { guestToken } from "@/features/orders/service";
 import type { Locale } from "@/i18n/config";
@@ -7,6 +7,19 @@ import { getDb, schema } from "@/lib/db";
 import { formatUZS } from "@/lib/format";
 import { limit } from "@/lib/rate-limit";
 import { appUrl, managerChatIds, managerContactUrl, managerUsernames, sendMessage, tg, type InlineButton } from "@/lib/telegram";
+import {
+  askedText,
+  customerCancel,
+  customerOrderCard,
+  customerOrderList,
+  managerNewOrder,
+  managerOrderCard,
+  managerOrderList,
+  managerSetStatus,
+  managerWritePrompt,
+  noManagerText,
+  orderQuestionHeader,
+} from "./orders";
 
 /**
  * Telegram bot (webhook on Vercel, so it is up whenever the site is):
@@ -34,7 +47,7 @@ type TgMessage = {
   location?: unknown;
   reply_to_message?: { message_id: number };
 };
-type TgCallback = { id: string; from: TgUser; data?: string; message?: { chat: { id: number; type: string } } };
+type TgCallback = { id: string; from: TgUser; data?: string; message?: { message_id: number; chat: { id: number; type: string } } };
 export type TgUpdate = { update_id: number; message?: TgMessage; callback_query?: TgCallback };
 
 type Chat = typeof schema.telegramChats.$inferSelect;
@@ -113,19 +126,23 @@ const T = {
   },
 } as const;
 
-type Action = keyof (typeof T)["ru"]["menu"];
-/** Menu label (either language) → action. */
-const MENU = new Map<string, Action>(
-  (["ru", "uz"] as const).flatMap((l) => (Object.entries(T[l].menu) as [Action, string][]).map(([a, label]) => [label, a] as [string, Action])),
-);
+type Action = keyof (typeof T)["ru"]["menu"] | "m_new" | "m_active";
+const MANAGER_MENU = { m_new: "📋 Новые заказы", m_active: "📦 В работе" } as const;
+/** Menu label (either language, plus the manager buttons) → action. */
+const MENU = new Map<string, Action>([
+  ...(["ru", "uz"] as const).flatMap((l) => (Object.entries(T[l].menu) as [Action, string][]).map(([a, label]) => [label, a] as [string, Action])),
+  ...(Object.entries(MANAGER_MENU) as [Action, string][]).map(([a, label]) => [label, a] as [string, Action]),
+]);
 
 const url = (locale: Locale, path = "") => `${appUrl()}/${locale}${path}`;
+const ORDER_NO = /\bGR-\d{6}-[A-Z0-9]{4}\b/i;
 
-/** The persistent keyboard under the message field. */
-function menuKeyboard(locale: Locale) {
+/** The persistent keyboard under the message field (managers get order buttons on top). */
+function menuKeyboard(locale: Locale, manager = false) {
   const m = T[locale].menu;
   return {
     keyboard: [
+      ...(manager ? [[{ text: MANAGER_MENU.m_new }, { text: MANAGER_MENU.m_active }]] : []),
       [{ text: m.shop, web_app: { url: url(locale) } }, { text: m.orders }],
       [{ text: m.ai }, { text: m.manager }],
       [{ text: m.info }, { text: m.lang }],
@@ -135,8 +152,22 @@ function menuKeyboard(locale: Locale) {
   };
 }
 
-const say = (chatId: number, text: string, locale: Locale) =>
-  tg("sendMessage", { chat_id: chatId, text, reply_markup: menuKeyboard(locale), link_preview_options: { is_disabled: true } });
+const say = (chatId: number, text: string, locale: Locale, manager = false) =>
+  tg("sendMessage", { chat_id: chatId, text, reply_markup: menuKeyboard(locale, manager), link_preview_options: { is_disabled: true } });
+
+/** Send a header to every manager and remember it, so a Reply to it reaches this client. */
+async function relayHeader(clientChatId: number, text: string): Promise<boolean> {
+  const managers = await allManagerChatIds();
+  if (!managers.length) return false;
+  const db = await getDb();
+  for (const m of managers) {
+    const sent = await tg<{ message_id: number }>("sendMessage", { chat_id: m, text });
+    if (sent) {
+      await db.insert(schema.telegramRelays).values({ managerChatId: m, managerMessageId: sent.message_id, clientChatId }).onConflictDoNothing();
+    }
+  }
+  return true;
+}
 
 const directButton = (locale: Locale): InlineButton[] => [{ text: T[locale].direct, url: managerContactUrl() }];
 
@@ -191,25 +222,6 @@ async function showShop(chatId: number, locale: Locale) {
     [{ text: T[locale].shopOpen, web_app: { url: url(locale) } }],
     [{ text: T[locale].catalog, web_app: { url: url(locale, "/catalog") } }],
   ]);
-}
-
-async function listOrders(chatId: number, locale: Locale) {
-  const db = await getDb();
-  const rows = await db.query.orders.findMany({
-    where: eq(schema.orders.telegramChatId, chatId),
-    orderBy: [desc(schema.orders.createdAt)],
-    limit: 5,
-  });
-  if (!rows.length) {
-    await sendMessage(chatId, T[locale].noOrders, [[{ text: T[locale].shopOpen, web_app: { url: url(locale) } }]]);
-    return;
-  }
-  const lines = rows.map((o) => `• ${o.orderNumber} — ${T[locale].status[o.status] ?? o.status}, ${formatUZS(o.totalMinor, locale)}`);
-  await sendMessage(
-    chatId,
-    `${T[locale].ordersTitle}\n${lines.join("\n")}`,
-    rows.map((o) => [{ text: `${T[locale].order} ${o.orderNumber}`, web_app: { url: url(locale, `/order/${o.orderNumber}?t=${guestToken(o.id)}`) } }]),
-  );
 }
 
 async function showInfo(chatId: number, locale: Locale) {
@@ -317,7 +329,8 @@ async function relayToClient(msg: TgMessage): Promise<boolean> {
 
 const MANAGER_HELP =
   "✅ Вы подключены как менеджер gremu.\n\n" +
-  "Сюда приходят: вопросы клиентов из бота, обращения с сайта и новые заказы.\n" +
+  "Сюда приходят: вопросы клиентов из бота, обращения с сайта и новые заказы — с кнопками статуса.\n" +
+  "📋 «Новые заказы» и 📦 «В работе» — списки заказов; номер заказа (GR-…) можно просто прислать.\n" +
   "Чтобы ответить клиенту — нажмите на его сообщение и выберите «Ответить» (Reply). Можно отправлять текст, фото и файлы.";
 
 // ---------- entry points
@@ -330,7 +343,7 @@ export async function handleUpdate(update: TgUpdate): Promise<void> {
   const state = await loadChat(msg.from, chatId);
   const locale: Locale = state.locale === "uz" ? "uz" : "ru";
   const text = msg.text?.trim() ?? "";
-  const isManager = state.role === "manager";
+  const isManager = state.role === "manager" || managerChatIds().includes(chatId);
 
   // Managers: Reply = answer to a client.
   if (isManager && (await relayToClient(msg))) return;
@@ -341,7 +354,7 @@ export async function handleUpdate(update: TgUpdate): Promise<void> {
   switch (command ?? action) {
     case "/start":
       await saveChat(chatId, { history: [], mode: "ai" });
-      await say(chatId, T[locale].welcome(msg.from.first_name ?? ""), locale);
+      await say(chatId, T[locale].welcome(msg.from.first_name ?? ""), locale, isManager);
       if (isManager) await sendMessage(chatId, MANAGER_HELP);
       else await showShop(chatId, locale);
       return;
@@ -351,7 +364,15 @@ export async function handleUpdate(update: TgUpdate): Promise<void> {
       return;
     case "/orders":
     case "orders":
-      await listOrders(chatId, locale);
+      await customerOrderList(chatId, locale);
+      return;
+    case "/new":
+    case "m_new":
+      if (isManager) await managerOrderList(chatId, "new");
+      return;
+    case "/active":
+    case "m_active":
+      if (isManager) await managerOrderList(chatId, "active");
       return;
     case "/info":
     case "info":
@@ -378,11 +399,19 @@ export async function handleUpdate(update: TgUpdate): Promise<void> {
       await say(chatId, T[locale].reset, locale);
       return;
     case "/help":
-      await say(chatId, isManager ? `${MANAGER_HELP}\n\n${T[locale].help}` : T[locale].help, locale);
+      await say(chatId, isManager ? `${MANAGER_HELP}\n\n${T[locale].help}` : T[locale].help, locale, isManager);
       return;
     case "/id":
       await sendMessage(chatId, T[locale].id(chatId));
       return;
+  }
+
+  // An order number typed in: open its card (managers: any order; customers: their own).
+  const orderNo = text.match(ORDER_NO)?.[0]?.toUpperCase();
+  if (orderNo && (isManager || state.mode !== "manager")) {
+    if (isManager) await managerOrderCard(chatId, orderNo);
+    else await customerOrderCard(chatId, orderNo, locale);
+    return;
   }
 
   if (isManager && text) {
@@ -402,12 +431,73 @@ export async function handleUpdate(update: TgUpdate): Promise<void> {
 }
 
 async function handleCallback(cb: TgCallback) {
-  await tg("answerCallbackQuery", { callback_query_id: cb.id });
   const chatId = cb.message?.chat.id;
-  if (!chatId || cb.message?.chat.type !== "private") return;
+  if (!chatId || cb.message?.chat.type !== "private") {
+    await tg("answerCallbackQuery", { callback_query_id: cb.id });
+    return;
+  }
   const state = await loadChat(cb.from, chatId);
   const locale: Locale = state.locale === "uz" ? "uz" : "ru";
-  if (cb.data === "manager") await enterManagerMode(chatId, locale);
+  const isManager = state.role === "manager" || managerChatIds().includes(chatId);
+  const editId = cb.message?.message_id;
+  const data = cb.data ?? "";
+  const [kind, ...rest] = data.split(":");
+  const arg = rest.join(":");
+  let toast = "";
+
+  switch (kind) {
+    case "manager":
+      await enterManagerMode(chatId, locale);
+      break;
+    // customer
+    case "ol":
+      await customerOrderList(chatId, locale, editId);
+      break;
+    case "o":
+      await customerOrderCard(chatId, arg, locale, editId);
+      break;
+    case "oc":
+    case "oy":
+      await customerCancel(chatId, arg, locale, editId, kind === "oy");
+      break;
+    case "oq": {
+      const header = await orderQuestionHeader(chatId, arg);
+      if (!header) break;
+      const from = cb.from;
+      const who = [from.first_name, from.last_name].filter(Boolean).join(" ") || "Клиент";
+      if (await relayHeader(chatId, `${header}\nКлиент: ${who}${from.username ? ` (@${from.username})` : ""}`)) {
+        await saveChat(chatId, { mode: "manager" });
+        await say(chatId, askedText(arg, locale), locale);
+      } else {
+        await sendMessage(chatId, noManagerText(locale), [directButton(locale)]);
+      }
+      break;
+    }
+    // manager (checked on every press)
+    case "m":
+      if (isManager) await managerOrderCard(chatId, arg, editId);
+      break;
+    case "ml":
+      if (isManager) await managerOrderList(chatId, arg === "active" ? "active" : "new", editId);
+      break;
+    case "s":
+    case "sy":
+      if (isManager) toast = await managerSetStatus(chatId, arg, editId, kind === "sy", `telegram:${cb.from.username ?? cb.from.id}`);
+      break;
+    case "mw":
+      if (isManager) {
+        const prompt = await managerWritePrompt(chatId, arg);
+        if (prompt) {
+          const db = await getDb();
+          await db
+            .insert(schema.telegramRelays)
+            .values({ managerChatId: chatId, managerMessageId: prompt.messageId, clientChatId: prompt.clientChatId })
+            .onConflictDoNothing();
+        } else toast = "У заказа нет Telegram-чата клиента";
+      }
+      break;
+  }
+  await tg("answerCallbackQuery", { callback_query_id: cb.id, ...(toast ? { text: toast } : {}) });
 }
 
 /** Tell the buyer and the managers about a new order (best effort; never throws). */
@@ -430,13 +520,7 @@ export async function notifyOrderTelegram(o: {
           : `✅ Заказ ${o.orderNumber} принят. Сумма: ${total}.\nМенеджер скоро свяжется, чтобы подтвердить совместимость и доставку. Статус — «📦 Мои заказы».`;
       await sendMessage(o.telegramChatId, text, [[{ text: T[o.locale].order, web_app: { url: link } }]]);
     }
-    for (const id of await allManagerChatIds()) {
-      await sendMessage(
-        id,
-        `🆕 Новый заказ ${o.orderNumber}${o.telegramChatId ? " (из Telegram)" : ""}\nКлиент: ${o.customerName}, ${o.customerPhone}\nСумма: ${formatUZS(o.totalMinor, "ru")}`,
-        [[{ text: "Открыть в админке", url: `${appUrl()}/ru/admin/orders/${o.orderNumber}` }]],
-      );
-    }
+    for (const id of await allManagerChatIds()) await managerNewOrder(id, o.orderNumber);
   } catch (e) {
     console.error("[telegram] order notify failed", o.orderNumber, (e as Error).message);
   }

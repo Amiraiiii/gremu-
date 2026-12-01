@@ -1,5 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { handleUpdate, type TgUpdate } from "@/features/telegram/bot";
+import { buildQuote } from "@/features/cart/quote";
+import { createOrder } from "@/features/orders/service";
+import { getDb, schema } from "@/lib/db";
+import { eq } from "drizzle-orm";
 
 /** Telegram Bot API faked at the fetch level: every call is recorded, sendMessage returns ids. */
 type Call = { method: string; body: Record<string, unknown>; id: number };
@@ -108,5 +112,104 @@ describe("Telegram bot", () => {
     calls = [];
     await handleUpdate({ update_id: uid++, message: { message_id: 1, chat: { id: -100, type: "group" }, from: { id: 1 }, text: "hi" } });
     expect(calls).toHaveLength(0);
+  });
+
+  // ---------- orders
+
+  const press = (chat: number, data: string, messageId = 1): TgUpdate => ({
+    update_id: uid++,
+    callback_query: {
+      id: String(uid++),
+      from: chat === MANAGER ? { id: MANAGER, first_name: "Amira", username: "Amii_rra" } : { id: chat, first_name: "Client", username: "client1" },
+      data,
+      message: { message_id: messageId, chat: { id: chat, type: "private" } },
+    },
+  });
+  const settle = () => new Promise((r) => setTimeout(r, 300));
+  const statusOf = async (n: string) => (await (await getDb()).query.orders.findFirst({ where: eq(schema.orders.orderNumber, n) }))!.status;
+
+  async function placeOrder(): Promise<string> {
+    const q = await buildQuote({ locale: "ru", items: [{ id: "demo-001", qty: 2 }] });
+    const res = await createOrder(
+      {
+        locale: "ru", name: "TG Buyer", phone: "+998901112233", email: "", region: "tashkent_city", city: "Ташкент",
+        address: "Тестовая 1", deliveryMethod: "agree_with_manager", paymentMethod: "after_confirmation", note: "",
+        consent: true, items: [{ id: "demo-001", qty: 2 }], expectedTotalMinor: q.subtotalMinor,
+      },
+      null, null, CLIENT,
+    );
+    if (!res.ok) throw new Error("order not created");
+    await settle();
+    return res.orderNumber;
+  }
+
+  it("a new order: the buyer gets a confirmation, the manager a card with status buttons", async () => {
+    calls = [];
+    const n = await placeOrder();
+    expect(JSON.stringify(sentTo(CLIENT))).toContain(`Заказ ${n} принят`);
+    const card = sentTo(MANAGER).find((c) => String(c.body.text).includes(n));
+    expect(String(card?.body.text)).toContain("TG Buyer");
+    expect(JSON.stringify(card?.body.reply_markup)).toContain(`s:${n}:new:confirmed`);
+    expect(JSON.stringify(card?.body.reply_markup)).toContain(`s:${n}:new:cancelled`);
+  });
+
+  it("customer: list → card with items, repeat link and cancel → confirm → cancelled, manager told", async () => {
+    const n = await placeOrder();
+    calls = [];
+    await handleUpdate(msg(CLIENT, "📦 Мои заказы"));
+    expect(JSON.stringify(sentTo(CLIENT))).toContain(`o:${n}`);
+
+    calls = [];
+    await handleUpdate(press(CLIENT, `o:${n}`, 77));
+    const card = calls.find((c) => c.method === "editMessageText");
+    expect(card?.body.message_id).toBe(77);
+    expect(String(card?.body.text)).toContain("× 2");
+    const kb = JSON.stringify(card?.body.reply_markup);
+    expect(kb).toMatch(/\/(ru|uz)\/cart\?add=demo-001%3A2/);
+    expect(kb).toContain(`oc:${n}`);
+
+    await handleUpdate(press(CLIENT, `oc:${n}`));
+    expect(await statusOf(n)).toBe("new"); // asks first
+    calls = [];
+    await handleUpdate(press(CLIENT, `oy:${n}`));
+    await settle();
+    expect(await statusOf(n)).toBe("cancelled");
+    expect(JSON.stringify(sentTo(MANAGER))).toContain(`Клиент отменил заказ ${n}`);
+  });
+
+  it("manager: status buttons move the order and the buyer is notified; strangers cannot", async () => {
+    const n = await placeOrder();
+    await handleUpdate(press(CLIENT, `s:${n}:new:confirmed`)); // a customer pressing a forged button
+    expect(await statusOf(n)).toBe("new");
+
+    calls = [];
+    await handleUpdate(press(MANAGER, `s:${n}:new:confirmed`, 90));
+    await settle();
+    expect(await statusOf(n)).toBe("confirmed");
+    expect(JSON.stringify(sentTo(CLIENT))).toContain("подтвердил");
+    const edited = calls.find((c) => c.method === "editMessageText" && c.body.chat_id === MANAGER);
+    expect(JSON.stringify(edited?.body.reply_markup)).toContain(`s:${n}:confirmed:processing`);
+
+    // A stale button (status already changed) is refused.
+    await handleUpdate(press(MANAGER, `s:${n}:new:cancelled`));
+    await handleUpdate(press(MANAGER, `sy:${n}:new:cancelled`));
+    expect(await statusOf(n)).toBe("confirmed");
+  });
+
+  it("manager: \"write to client\" + Reply reaches the buyer; manager lists show the order", async () => {
+    const n = await placeOrder();
+    calls = [];
+    await handleUpdate(press(MANAGER, `mw:${n}`));
+    const prompt = sentTo(MANAGER).find((c) => String(c.body.text).includes("Ответьте"));
+    calls = [];
+    await handleUpdate(msg(MANAGER, "Деталь будет завтра", { reply_to_message: { message_id: prompt!.id } }));
+    expect(JSON.stringify(sentTo(CLIENT))).toContain("Деталь будет завтра");
+
+    calls = [];
+    await handleUpdate(msg(MANAGER, "📋 Новые заказы"));
+    expect(JSON.stringify(sentTo(MANAGER))).toContain(`m:${n}`);
+    calls = [];
+    await handleUpdate(msg(MANAGER, n));
+    expect(JSON.stringify(sentTo(MANAGER))).toContain(`s:${n}:new:confirmed`);
   });
 });
