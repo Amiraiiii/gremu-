@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { verifyInitData, webhookSecretOk } from "@/lib/telegram";
+import { appUrl, verifyInitData, webhookSecretOk } from "@/lib/telegram";
 
 const TOKEN = "123456:TEST-token-for-unit-tests";
 
@@ -59,5 +59,12 @@ describe("Telegram Mini App initData", () => {
     expect(webhookSecretOk("s3cret-value")).toBe(true);
     expect(webhookSecretOk("s3cret-valuE")).toBe(false);
     expect(webhookSecretOk(null)).toBe(false);
+  });
+
+  it("APP_URL with a stray BOM or spaces still gives a valid https link", () => {
+    const prev = process.env.APP_URL;
+    process.env.APP_URL = "\uFEFFhttps://gremu-silk.vercel.app/ \n";
+    expect(appUrl()).toBe("https://gremu-silk.vercel.app");
+    process.env.APP_URL = prev;
   });
 });

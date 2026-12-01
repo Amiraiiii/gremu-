@@ -37,7 +37,8 @@ export function managerContactUrl(): string {
 }
 
 export function appUrl(): string {
-  return (process.env.APP_URL ?? "http://localhost:3000").replace(/\/+$/, "");
+  // trim() also drops a stray BOM (U+FEFF) that some env tooling prepends.
+  return (process.env.APP_URL?.trim() || "http://localhost:3000").replace(/\/+$/, "");
 }
 
 export type InlineButton = { text: string; url?: string; web_app?: { url: string }; callback_data?: string };

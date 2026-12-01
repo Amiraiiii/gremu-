@@ -3,7 +3,7 @@ import { locales } from "@/i18n/config";
 import { loadProducts } from "@/features/catalog/repository";
 import { getCategoryItems } from "@/features/catalog/categories";
 
-const base = process.env.APP_URL ?? "http://localhost:3000";
+const base = (process.env.APP_URL?.trim() || "http://localhost:3000").replace(/\/+$/, "");
 
 // Rebuilt at most hourly, so new and unpublished products show up without a redeploy.
 export const revalidate = 3600;

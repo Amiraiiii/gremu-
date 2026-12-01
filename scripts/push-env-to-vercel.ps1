@@ -4,6 +4,10 @@
 # straight to Vercel by its official CLI; nothing is printed or saved anywhere else.
 
 $ErrorActionPreference = "Stop"
+# Windows PowerShell 5.1 prefixes piped text with a UTF-8 BOM unless told otherwise; a BOM at the
+# start of a value breaks URLs (APP_URL) on Vercel. Pipe plain UTF-8 without BOM.
+$OutputEncoding = New-Object System.Text.UTF8Encoding $false
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
@@ -18,8 +22,8 @@ foreach ($line in Get-Content $file -Encoding UTF8) {
   $t = $line.Trim()
   if (-not $t -or $t.StartsWith("#") -or -not $t.Contains("=")) { continue }
   $i = $t.IndexOf("=")
-  $name = $t.Substring(0, $i).Trim()
-  $value = $t.Substring($i + 1).Trim().Trim('"')
+  $name = $t.Substring(0, $i).Trim().TrimStart([char]0xFEFF)
+  $value = $t.Substring($i + 1).Trim().Trim('"').TrimStart([char]0xFEFF)
   if (-not $value) { Write-Host "skip $name (empty)"; continue }
   Write-Host "-> $name"
   $value | npx --yes vercel@latest env add $name production --force --scope amira-6bed | Out-Null
