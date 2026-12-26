@@ -74,12 +74,20 @@ export default async function ProductPage({ params }: Props) {
               <span className="rounded-full px-3 py-1 text-xs text-ink-2 ring-1 ring-line">{make}</span>
             </div>
             <dl className="mono-num grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
-              <dt className="text-muted">{c.sku}</dt>
+              <dt className="text-muted">{product.oemNumber === product.sku ? `${c.sku} / ${c.oem}` : c.sku}</dt>
               <dd className="text-ink">{product.sku}</dd>
-              <dt className="text-muted">{c.oem}</dt>
-              <dd className="text-ink">{product.oemNumber ?? c.unknown}</dd>
-              <dt className="text-muted">{c.manufacturer}</dt>
-              <dd className="font-sans text-ink">{product.manufacturer}</dd>
+              {product.oemNumber !== product.sku && (
+                <>
+                  <dt className="text-muted">{c.oem}</dt>
+                  <dd className="text-ink">{product.oemNumber ?? c.unknown}</dd>
+                </>
+              )}
+              {product.manufacturer && product.manufacturer !== "—" && (
+                <>
+                  <dt className="text-muted">{c.manufacturer}</dt>
+                  <dd className="font-sans text-ink">{product.manufacturer}</dd>
+                </>
+              )}
             </dl>
             <div className="border-t border-line pt-6">
               <p className="text-[clamp(2rem,4vw,2.8rem)] leading-none font-medium tracking-[-0.04em] text-petrol-900">
@@ -98,15 +106,16 @@ export default async function ProductPage({ params }: Props) {
                 disabled={product.availability === "out_of_stock"}
                 labels={{ add: c.addToCart, added: c.added }}
                 size="lg"
+                className="grow"
               />
+              <QuickOrder productId={product.id} locale={locale} disabled={product.availability === "out_of_stock"} />
               <Link
                 href={`/${locale}/contact?topic=fitment&sku=${encodeURIComponent(product.sku)}`}
-                className="inline-flex h-14 items-center justify-center gap-2 rounded-full px-6 font-medium whitespace-nowrap text-petrol-900 ring-1 ring-line transition-colors hover:bg-paper-2"
+                className="inline-flex h-14 grow items-center justify-center gap-2 rounded-full px-6 font-medium whitespace-nowrap text-petrol-900 ring-1 ring-line transition-colors hover:bg-paper-2"
               >
                 {c.checkFit}
                 <ArrowRight className="size-4" />
               </Link>
-              <QuickOrder productId={product.id} locale={locale} disabled={product.availability === "out_of_stock"} />
               <AskAiButton
                 label={c.askAi}
                 question={
@@ -193,7 +202,7 @@ export default async function ProductPage({ params }: Props) {
         <section className="bg-paper py-14 md:py-20">
           <div className="wrap">
             <h2 className="display-lg text-[clamp(1.8rem,3.4vw,3rem)] text-petrol-900">{c.related}</h2>
-            <ul className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <ul className="mt-8 grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-3">
               {related.map((p) => (
                 <li key={p.id}>
                   <ProductCard product={p} locale={locale} t={c} />

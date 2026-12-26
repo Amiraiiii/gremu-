@@ -59,7 +59,7 @@ export default async function SearchPage({ params, searchParams }: Props) {
           <div className="wrap">
             <h2 className="text-xl font-medium text-petrol-900">{t.catalog.oemExact}</h2>
             {exact.length ? (
-              <ul className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              <ul className="mt-5 grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-3">
                 {exact.map((p) => (
                   <li key={p.id}>
                     <ProductCard product={p} locale={locale} t={t.catalog} />

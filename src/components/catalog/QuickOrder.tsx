@@ -106,7 +106,7 @@ export function QuickOrder({ productId, locale, disabled }: { productId: string;
         type="button"
         onClick={() => setOpen(true)}
         disabled={disabled}
-        className="inline-flex h-14 items-center justify-center gap-2 rounded-full px-6 font-medium whitespace-nowrap text-petrol-900 ring-1 ring-line transition-colors hover:bg-paper-2 disabled:cursor-not-allowed disabled:opacity-45"
+        className="inline-flex h-14 grow items-center justify-center gap-2 rounded-full px-6 font-medium whitespace-nowrap text-petrol-900 ring-1 ring-line transition-colors hover:bg-paper-2 disabled:cursor-not-allowed disabled:opacity-45"
       >
         <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
           <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" strokeLinejoin="round" />

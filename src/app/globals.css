@@ -160,7 +160,7 @@ h4 {
   gap: 0.6rem;
   min-height: 48px;
   padding: 0 1.4rem;
-  border-radius: var(--radius-md);
+  border-radius: 999px; /* one button shape site-wide, same as .pill-cta */
   font-family: var(--font-display);
   font-weight: 600;
   font-size: 0.95rem;
@@ -444,6 +444,12 @@ h4 {
   letter-spacing: -0.045em;
   text-wrap: balance;
   overflow-wrap: normal;
+}
+/* Phones: long Russian words ("конфиденциальности") must fit one line */
+@media (max-width: 480px) {
+  .display-lg {
+    font-size: min(9vw, 2.4rem);
+  }
 }
 .display-giant {
   font-family: var(--font-display);

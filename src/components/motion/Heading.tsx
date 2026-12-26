@@ -42,9 +42,8 @@ export function Heading({
     () => {
       const mm = gsap.matchMedia();
       mm.add(MQ.motion, () => {
-        // pathLength=1 keeps dash maths right with non-scaling-stroke.
-        const swoosh = root.current?.querySelector<SVGPathElement>("[data-swoosh]");
-        if (swoosh) gsap.set(swoosh, { strokeDasharray: 1, strokeDashoffset: 1 });
+        const swoosh = root.current?.querySelector<SVGSVGElement>("[data-swoosh]");
+        if (swoosh) gsap.set(swoosh, { clipPath: "inset(-60% 100% -60% 0%)" });
         gsap.set(root.current, { visibility: "visible" });
 
         const tl = gsap.timeline({
@@ -61,7 +60,7 @@ export function Heading({
             "-=0.7",
           );
         }
-        if (swoosh) tl.to(swoosh, { strokeDashoffset: 0, duration: 1.1, ease: "power2.inOut" }, "-=1.3");
+        if (swoosh) tl.to(swoosh, { clipPath: "inset(-60% 0% -60% 0%)", duration: 1.1, ease: "power2.inOut" }, "-=1.3");
       });
       return () => mm.revert();
     },
@@ -119,6 +118,7 @@ export function Heading({
         <span className="relative inline lg:inline-block lg:whitespace-nowrap">
           {words(accent, true)}
           <svg
+            data-swoosh
             aria-hidden="true"
             viewBox="0 0 300 24"
             preserveAspectRatio="none"
@@ -128,8 +128,6 @@ export function Heading({
             fill="none"
           >
             <path
-              data-swoosh
-              pathLength={1}
               d="M2 20 C 80 2, 200 0, 298 12"
               stroke="currentColor"
               strokeWidth="2.5"

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { SHOP_CONTACTS, telHref, tgHref } from "@/config/shop";
+import { SHOP_CONTACTS, tgHref } from "@/config/shop";
 import { Wordmark } from "@/components/brand/Wordmark";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/ru";
@@ -23,8 +23,8 @@ export function Footer({ locale, t }: { locale: Locale; t: Dictionary }) {
 
   return (
     <footer className="bg-brand relative overflow-hidden text-cream">
-      <div className="wrap grid grid-cols-1 gap-12 py-16 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] md:py-20">
-        <div>
+      <div className="wrap grid grid-cols-2 gap-x-6 gap-y-10 py-14 md:gap-12 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] md:py-20">
+        <div className="max-md:col-span-2">
           <Wordmark className="scale-125 origin-left" />
           <p className="mt-8 max-w-xs text-cream/75">{f.tagline}</p>
         </div>
@@ -52,24 +52,14 @@ export function Footer({ locale, t }: { locale: Locale; t: Dictionary }) {
             ))}
           </ul>
         </nav>
-        <div>
+        <div className="max-md:col-span-2">
           <h2 className="font-display text-sm font-semibold tracking-wider text-cream/55 uppercase">
             {f.contactsTitle}
           </h2>
           <ul className="mt-3">
             <li>
-              <a href={telHref(SHOP_CONTACTS.managerPhoneE164)} className={linkCls}>
-                <span className="link-draw mono-num">{SHOP_CONTACTS.managerPhone}</span>
-              </a>
-            </li>
-            <li>
-              <a href={tgHref(SHOP_CONTACTS.managerTelegram)} target="_blank" rel="noopener noreferrer" className={linkCls}>
-                <span className="link-draw">Telegram: @{SHOP_CONTACTS.managerTelegram}</span>
-              </a>
-            </li>
-            <li>
               <a href={tgHref(SHOP_CONTACTS.bot)} target="_blank" rel="noopener noreferrer" className={linkCls}>
-                <span className="link-draw">{f.bot}: @{SHOP_CONTACTS.bot}</span>
+                <span className="link-draw">{f.bot}</span>
               </a>
             </li>
           </ul>

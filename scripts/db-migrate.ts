@@ -19,6 +19,13 @@ async function main() {
 
 main().catch((e) => {
   const err = e as Error & { cause?: { message?: string; code?: string } };
+  const reason = `${err.message} ${err.cause?.code ?? ""} ${err.cause?.message ?? ""}`;
+  // Explicit opt-in for ONE deploy while the database is down (e.g. a paused Supabase project): put
+  // [no-db] in the commit message. Works only if the DB is unreachable; the next commit is strict again.
+  if (/\[no-db\]/.test(process.env.VERCEL_GIT_COMMIT_MESSAGE ?? "") && /ENOTFOUND|ECONNREFUSED|ETIMEDOUT|CONNECT_TIMEOUT/.test(reason)) {
+    console.warn("WARNING: database unreachable, migrations NOT applied ([no-db] commit).");
+    process.exit(0);
+  }
   console.error("Migration failed:", err.message, err.cause ? `— ${err.cause.code ?? ""} ${err.cause.message ?? ""}` : "");
   process.exit(1);
 });

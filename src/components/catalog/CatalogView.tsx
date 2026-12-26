@@ -4,6 +4,7 @@ import type { Dictionary } from "@/i18n/dictionaries/ru";
 import { toSearchParams } from "@/features/catalog/query";
 import type { CatalogQuery, CatalogResult } from "@/features/catalog/types";
 import { FilterPanel, SortSelect } from "./CatalogControls";
+import { FilterDisclosure } from "./FilterDisclosure";
 import { ArrowRight } from "@/components/ui/icons";
 import { ProductCard } from "./ProductCard";
 
@@ -168,20 +169,15 @@ export function CatalogListing({
 }) {
   return (
     <section className="bg-paper-2 py-10 md:py-14">
-      <div className={`wrap grid grid-cols-1 gap-8 ${hideFilters ? "" : "lg:grid-cols-[280px_minmax(0,1fr)] lg:gap-10"}`}>
+      <div className={`wrap grid grid-cols-1 gap-6 ${hideFilters ? "" : "lg:grid-cols-[280px_minmax(0,1fr)] lg:gap-10"}`}>
         {!hideFilters && (
           <aside>
-            <details className="group rounded-[22px] bg-paper p-5 ring-1 ring-line lg:sticky lg:top-28" open>
-              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between text-lg font-medium text-petrol-900 lg:pointer-events-none [&::-webkit-details-marker]:hidden">
-                {t.catalog.filters}
-                <span aria-hidden="true" className="text-muted transition-transform group-open:rotate-180 lg:hidden">
-                  ▾
-                </span>
-              </summary>
-              <div className="mt-4">
-                <FilterPanel q={q} c={t.catalog} categories={t.categories.items} basePath={basePath} fixedCategory={fixedCategory} />
-              </div>
-            </details>
+            <FilterDisclosure
+              title={t.catalog.filters}
+              active={[q.make, q.model, q.year, !fixedCategory && q.category, q.minPrice ?? q.maxPrice, q.availability].filter(Boolean).length}
+            >
+              <FilterPanel q={q} c={t.catalog} categories={t.categories.items} basePath={basePath} fixedCategory={fixedCategory} />
+            </FilterDisclosure>
           </aside>
         )}
         <div>
@@ -195,7 +191,7 @@ export function CatalogListing({
           {result.items.length === 0 ? (
             <EmptyState locale={locale} t={t.catalog} />
           ) : (
-            <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <ul className="grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-3">
               {result.items.map((p) => (
                 <li key={p.id}>
                   <ProductCard product={p} fitment={p.matchedFitment} locale={locale} t={t.catalog} />

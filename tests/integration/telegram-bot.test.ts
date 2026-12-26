@@ -13,7 +13,8 @@ const realFetch = globalThis.fetch;
 
 beforeAll(() => {
   process.env.TELEGRAM_BOT_TOKEN = "123:test";
-  process.env.TELEGRAM_MANAGER_USERNAMES = "Amii_rra";
+  process.env.TELEGRAM_MANAGER_USERNAMES = "shop_owner";
+  process.env.TELEGRAM_MANAGER_PHONES = "+998 90 000 00 00";
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const u = String(input);
     if (!u.startsWith("https://api.telegram.org/")) return realFetch(input, init);
@@ -28,6 +29,7 @@ afterAll(() => {
   globalThis.fetch = realFetch;
   delete process.env.TELEGRAM_BOT_TOKEN;
   delete process.env.TELEGRAM_MANAGER_USERNAMES;
+  delete process.env.TELEGRAM_MANAGER_PHONES;
 });
 beforeEach(() => {
   calls = [];
@@ -41,7 +43,7 @@ const msg = (chat: number, text: string | undefined, extra: Record<string, unkno
   message: {
     message_id: uid++,
     chat: { id: chat, type: "private" },
-    from: chat === MANAGER ? { id: MANAGER, first_name: "Amira", username: "Amii_rra" } : { id: CLIENT, first_name: "Client", username: "client1", language_code: "ru" },
+    from: chat === MANAGER ? { id: MANAGER, first_name: "Owner", username: "shop_owner" } : { id: CLIENT, first_name: "Client", username: "client1", language_code: "ru" },
     ...(text !== undefined ? { text } : {}),
     ...extra,
   } as TgUpdate["message"],
@@ -58,9 +60,10 @@ describe("Telegram bot", () => {
     expect(kb).toContain("👨‍💼 Менеджер");
   });
 
-  it("without a connected manager, offers the direct link to @Amii_rra", async () => {
+  it("without a connected manager, offers the request form, not a personal account", async () => {
     await handleUpdate(msg(CLIENT, "👨‍💼 Менеджер"));
-    expect(JSON.stringify(sentTo(CLIENT))).toContain("https://t.me/Amii_rra");
+    expect(JSON.stringify(sentTo(CLIENT))).toContain("/ru/contact");
+    expect(JSON.stringify(sentTo(CLIENT))).not.toContain("t.me/");
   });
 
   it("the manager is recognised by username on /start", async () => {
@@ -120,7 +123,7 @@ describe("Telegram bot", () => {
     update_id: uid++,
     callback_query: {
       id: String(uid++),
-      from: chat === MANAGER ? { id: MANAGER, first_name: "Amira", username: "Amii_rra" } : { id: chat, first_name: "Client", username: "client1" },
+      from: chat === MANAGER ? { id: MANAGER, first_name: "Owner", username: "shop_owner" } : { id: chat, first_name: "Client", username: "client1" },
       data,
       message: { message_id: messageId, chat: { id: chat, type: "private" } },
     },
@@ -238,7 +241,7 @@ describe("Telegram bot", () => {
     }
     calls = [];
     await handleUpdate(press(CLIENT, "i:contact", 55));
-    expect(JSON.stringify(calls)).toContain("@Amii_rra");
+    expect(JSON.stringify(calls)).toContain("Контакты");
     calls = [];
     await handleUpdate(press(CLIENT, "i", 55));
     expect(String(calls.find((c) => c.method === "editMessageText")?.body.text)).toContain("Доставка, оплата");
@@ -258,13 +261,13 @@ describe("Telegram bot", () => {
 
     // Someone forwards the manager's contact card: user_id is not the sender — no access.
     calls = [];
-    await handleUpdate(up({ contact: { phone_number: "+998 90 962 00 07", user_id: 12345 } }));
+    await handleUpdate(up({ contact: { phone_number: "+998 90 000 00 00", user_id: 12345 } }));
     await handleUpdate(up({ text: "📋 Новые заказы" }));
     expect(JSON.stringify(sentTo(PHONE_USER))).not.toContain("ml:active");
 
     // The owner shares their own number.
     calls = [];
-    await handleUpdate(up({ contact: { phone_number: "998909620007", user_id: PHONE_USER } }));
+    await handleUpdate(up({ contact: { phone_number: "998900000000", user_id: PHONE_USER } }));
     expect(JSON.stringify(sentTo(PHONE_USER))).toContain("Номер подтверждён");
     expect(JSON.stringify(sentTo(PHONE_USER))).toContain("📋 Новые заказы");
     calls = [];
@@ -272,10 +275,11 @@ describe("Telegram bot", () => {
     expect(JSON.stringify(sentTo(PHONE_USER))).toContain("ml:active");
   });
 
-  it("contacts in the bot show the manager phone", async () => {
+  it("contacts in the bot never show the manager's phone or username", async () => {
     calls = [];
     await handleUpdate(press(CLIENT, "i:contact", 56));
-    expect(JSON.stringify(calls)).toContain("+998 90 962 00 07");
+    expect(JSON.stringify(calls)).toContain("Контакты");
+    expect(JSON.stringify(calls)).not.toMatch(/\+?998|shop_owner/);
   });
 
   it("the manager link t.me/<bot>?start=login asks for the phone right away", async () => {
@@ -289,7 +293,7 @@ describe("Telegram bot", () => {
   });
 
   it("client questions go to the phone manager first, then to the owner; a reply is shown to the other", async () => {
-    // 6006 signed in by phone in an earlier test; 7007 (Amii_rra) by username.
+    // 6006 signed in by phone in an earlier test; 7007 (shop_owner) by username.
     await handleUpdate(msg(CLIENT, "👨‍💼 Менеджер"));
     calls = [];
     await handleUpdate(msg(CLIENT, "Есть фильтр на Elantra 2018?"));

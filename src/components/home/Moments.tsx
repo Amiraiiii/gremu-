@@ -215,14 +215,14 @@ export function FloatingCta({ title, accent, lead, cta, href }: { title: string;
   );
 
   return (
-    <section ref={root} aria-labelledby="float-title" className="relative overflow-hidden bg-paper py-28 md:py-44">
+    <section ref={root} aria-labelledby="float-title" className="relative overflow-hidden bg-paper py-20 md:py-44">
       <div aria-hidden="true" className="pointer-events-none absolute inset-0">
         {FLOATERS.map((f, i) => (
           <div
             key={f.slug}
             data-float
             data-speed={f.speed}
-            className={`absolute ${f.hide ? "hidden md:block" : ""}`}
+            className="absolute max-md:hidden"
             style={{ left: f.x, top: f.y, rotate: `${f.r}deg`, scale: f.s }}
           >
             <div
@@ -236,6 +236,17 @@ export function FloatingCta({ title, accent, lead, cta, href }: { title: string;
       </div>
 
       <div className="wrap relative flex flex-col items-center text-center">
+        <div aria-hidden="true" className="mb-9 flex gap-3 md:hidden">
+          {FLOATERS.filter((f) => !f.hide).map((f, i) => (
+            <span
+              key={f.slug}
+              className="grid size-16 place-items-center rounded-[18px] text-cream shadow-[0_18px_28px_-16px_oklch(20%_0.03_222/0.6)]"
+              style={{ rotate: `${f.r / 2}deg`, background: `linear-gradient(140deg, oklch(${48 + (i % 3) * 7}% 0.07 ${200 + i * 4}), oklch(26% 0.05 222))` }}
+            >
+              <PartIcon slug={f.slug} className="size-9" />
+            </span>
+          ))}
+        </div>
         <Heading id="float-title" text={title} accent={accent} tone="onLight" className="display-lg max-w-[16ch] text-petrol-900" />
         <p className="mt-6 max-w-[46ch] text-lg text-ink-2">{lead}</p>
         <a href={href} className="pill-cta on-light mt-10">

@@ -166,10 +166,10 @@ export function AssistantWidget({ locale, t, enabled }: { locale: Locale; t: T; 
         aria-expanded={open}
         aria-controls={`${id}-panel`}
         onClick={() => setOpen((v) => !v)}
-        className={`btn btn-primary fixed right-4 bottom-4 z-40 rounded-full shadow-lg md:right-6 md:bottom-6 ${open ? "max-sm:hidden" : ""}`}
+        className={`btn btn-primary fixed right-4 bottom-4 z-40 rounded-full shadow-lg max-sm:size-14 max-sm:p-0! md:right-6 md:bottom-6 ${open ? "max-sm:hidden" : ""}`}
       >
         <Spark />
-        <span>{t.open}</span>
+        <span className="max-sm:sr-only">{t.open}</span>
       </button>
 
       {open && (

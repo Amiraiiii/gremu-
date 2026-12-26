@@ -4,7 +4,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
  * Minimal Telegram Bot API client + Mini App initData verification.
  * Env: TELEGRAM_BOT_TOKEN (required), TELEGRAM_WEBHOOK_SECRET (webhook header check),
  * TELEGRAM_MANAGER_CHAT_IDS (extra chats that get orders/inquiries), TELEGRAM_MANAGER_USERNAMES
- * (managers recognised by username once they press /start; default Amii_rra).
+ * and TELEGRAM_MANAGER_PHONES (who is a manager; kept in env only, never in code or shown to customers).
  */
 
 export function botToken(): string | null {
@@ -24,27 +24,21 @@ export function managerChatIds(): number[] {
 
 /** Usernames (without @, case-insensitive) that become manager chats when they press /start. */
 export function managerUsernames(): string[] {
-  return (process.env.TELEGRAM_MANAGER_USERNAMES ?? "Amii_rra")
+  return (process.env.TELEGRAM_MANAGER_USERNAMES ?? "")
     .split(",")
     .map((s) => s.trim().replace(/^@/, "").toLowerCase())
     .filter(Boolean);
 }
 
-/** Digits only, so "+998 90 962-00-07" and "998909620007" compare equal. */
+/** Digits only, so "+998 90 000-00-00" and "998900000000" compare equal. */
 export const phoneDigits = (p: string) => p.replace(/\D/g, "");
 
 /** Phones (any format) whose Telegram account becomes a manager after sharing it with the bot. */
 export function managerPhones(): string[] {
-  return (process.env.TELEGRAM_MANAGER_PHONES ?? "+998909620007")
+  return (process.env.TELEGRAM_MANAGER_PHONES ?? "")
     .split(",")
     .map((p) => phoneDigits(p))
     .filter((p) => p.length >= 9);
-}
-
-/** Public link to write to the manager directly (fallback when nobody is connected to the bot). */
-export function managerContactUrl(): string {
-  const first = (process.env.TELEGRAM_MANAGER_USERNAMES ?? "Amii_rra").split(",")[0].trim().replace(/^@/, "");
-  return `https://t.me/${first || "Amii_rra"}`;
 }
 
 export function appUrl(): string {

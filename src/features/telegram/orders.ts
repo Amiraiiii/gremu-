@@ -50,7 +50,7 @@ const L = {
     cantCancel: "Этот заказ уже нельзя отменить в боте — напишите менеджеру.",
     notFound: "Заказ не найден.",
     asked: (n: string) => `💬 Пишите вопрос по заказу ${n} — передам менеджеру. Можно прислать фото.`,
-    noManager: "Менеджер пока не подключён к боту — напишите ему напрямую.",
+    noManager: "Менеджер сейчас не на связи в боте. Оставьте запрос — с вами свяжутся.",
     update: (n: string) => `Заказ ${n}:`,
     statusText: {
       confirmed: "менеджер подтвердил заказ. Скоро свяжемся по оплате и доставке.",
@@ -84,7 +84,7 @@ const L = {
     cantCancel: "Bu buyurtmani botda bekor qilib boʻlmaydi — menejerga yozing.",
     notFound: "Buyurtma topilmadi.",
     asked: (n: string) => `💬 ${n} buyurtmasi boʻyicha savolingizni yozing — menejerga yetkazaman. Foto yuborish mumkin.`,
-    noManager: "Menejer hali botga ulanmagan — unga toʻgʻridan-toʻgʻri yozing.",
+    noManager: "Menejer hozir botda emas. Soʻrov qoldiring — siz bilan bogʻlanishadi.",
     update: (n: string) => `${n} buyurtmasi:`,
     statusText: {
       confirmed: "menejer buyurtmani tasdiqladi. Toʻlov va yetkazish boʻyicha tez orada bogʻlanamiz.",

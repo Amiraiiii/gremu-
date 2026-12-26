@@ -15,11 +15,13 @@ export function AddToCart({
   disabled,
   labels,
   size = "md",
+  className = "",
 }: {
   productId: string;
   disabled?: boolean;
   labels: { add: string; added: string };
   size?: "md" | "lg";
+  className?: string;
 }) {
   const [state, setState] = useState<State>("idle");
 
@@ -45,7 +47,7 @@ export function AddToCart({
       onClick={add}
       disabled={disabled || state === "loading"}
       aria-live="polite"
-      className={`inline-flex items-center justify-center gap-2 rounded-full font-medium whitespace-nowrap transition-[transform,background-color] duration-300 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45 ${base} ${
+      className={`inline-flex items-center justify-center gap-2 rounded-full font-medium whitespace-nowrap transition-[transform,background-color] duration-300 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45 ${base} ${className} ${
         state === "success" ? "bg-ok text-white" : state === "error" ? "bg-bad text-white" : "bg-petrol-900 text-cream hover:bg-petrol-700"
       }`}
     >

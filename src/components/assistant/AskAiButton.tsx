@@ -15,7 +15,7 @@ export function AskAiButton({ label, question, className }: { label: string; que
       onClick={() => askAi({ text: question })}
       className={
         className ??
-        "inline-flex h-14 items-center justify-center gap-2 rounded-full px-6 font-medium whitespace-nowrap text-petrol-900 ring-1 ring-line transition-colors hover:bg-paper-2"
+        "inline-flex h-14 grow items-center justify-center gap-2 rounded-full px-6 font-medium whitespace-nowrap text-petrol-900 ring-1 ring-line transition-colors hover:bg-paper-2"
       }
     >
       <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">

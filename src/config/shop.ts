@@ -64,14 +64,12 @@ export const REGIONS = [
 
 export type RegionCode = (typeof REGIONS)[number]["code"];
 
-/** Shop contacts shown on the site, in the Telegram bot and given out by the AI assistant. */
+/**
+ * Public contacts. No personal phone or username here: customers reach a manager through the bot,
+ * the request form or the assistant. Who the managers are is set in TELEGRAM_MANAGER_* env vars.
+ */
 export const SHOP_CONTACTS = {
-  /** The manager's phone (also makes that Telegram account a manager once they share it with the bot). */
-  managerPhone: "+998 90 962 00 07",
-  managerPhoneE164: "+998909620007",
-  managerTelegram: "Amii_rra",
   bot: "gremu_autoparts_bot",
 } as const;
 
-export const telHref = (e164: string) => `tel:${e164}`;
 export const tgHref = (username: string) => `https://t.me/${username}`;

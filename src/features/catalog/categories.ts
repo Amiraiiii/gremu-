@@ -23,6 +23,14 @@ export async function getCategoryItems(locale: Locale): Promise<CategoryItem[]> 
 /** The dictionary with `categories.items` replaced by the managed categories from the DB. */
 export async function getCatalogDictionary(locale: Locale): Promise<Dictionary> {
   const t = getDictionary(locale);
-  const items = await getCategoryItems(locale);
+  let items: CategoryItem[];
+  try {
+    items = await getCategoryItems(locale);
+  } catch (e) {
+    // The layout needs this on every page: with the DB down, keep the built-in categories so
+    // static pages, contacts and the branded error page still render.
+    console.error("[catalog] categories unavailable, using built-in list:", (e as Error).message);
+    return t;
+  }
   return { ...t, categories: { ...t.categories, items } } as Dictionary;
 }

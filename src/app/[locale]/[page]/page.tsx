@@ -7,7 +7,8 @@ import { INFO_SLUGS, PENDING_LABEL, getInfoPage, type InfoSlug } from "@/content
 import { PageHero } from "@/components/catalog/CatalogView";
 import { ArrowRight } from "@/components/ui/icons";
 
-export const dynamicParams = false;
+// Unknown pages render the branded 404 (app/[locale]/not-found.tsx) instead of Next's bare one.
+export const dynamicParams = true;
 
 export function generateStaticParams() {
   return locales.flatMap((locale) => INFO_SLUGS.map((page) => ({ locale, page })));

@@ -7,8 +7,7 @@ import { INFO_SLUGS, PENDING_LABEL, getInfoPage, type InfoSlug } from "@/content
 import { getDb, schema } from "@/lib/db";
 import { formatUZS } from "@/lib/format";
 import { limit } from "@/lib/rate-limit";
-import { appUrl, managerChatIds, managerContactUrl, managerPhones, managerUsernames, phoneDigits, sendMessage, tg, type InlineButton } from "@/lib/telegram";
-import { SHOP_CONTACTS } from "@/config/shop";
+import { appUrl, managerChatIds, managerPhones, managerUsernames, phoneDigits, sendMessage, tg, type InlineButton } from "@/lib/telegram";
 import {
   askedText,
   customerCancel,
@@ -77,8 +76,8 @@ const T = {
     slow: "Слишком много сообщений подряд. Подождите пару минут.",
     managerOn:
       "👨‍💼 Вы пишете менеджеру. Опишите вопрос, пришлите фото детали, номер или VIN — всё передам, ответ придёт сюда.\n\nВернуться к AI — «🤖 Спросить AI».",
-    managerOff: "Менеджер пока не подключён к боту. Напишите ему напрямую:",
-    direct: "✉️ Написать менеджеру напрямую",
+    managerOff: "Менеджер сейчас не на связи в боте. Оставьте запрос — с вами свяжутся:",
+    direct: "✉️ Оставить запрос",
     sent: "✅ Передал менеджеру. Ответ придёт сюда.",
     fromManager: "👨‍💼 Менеджер:",
     info: "Доставка, оплата, возврат и ответы на частые вопросы:",
@@ -112,8 +111,8 @@ const T = {
     slow: "Juda koʻp xabar. Bir-ikki daqiqa kuting.",
     managerOn:
       "👨‍💼 Siz menejerga yozyapsiz. Savolingizni yozing, qism fotosi, raqami yoki VIN yuboring — hammasini yetkazaman, javob shu yerga keladi.\n\nAI’ga qaytish — «🤖 AI’dan soʻrash».",
-    managerOff: "Menejer hali botga ulanmagan. Unga toʻgʻridan-toʻgʻri yozing:",
-    direct: "✉️ Menejerga toʻgʻridan-toʻgʻri yozish",
+    managerOff: "Menejer hozir botda emas. Soʻrov qoldiring — siz bilan bogʻlanishadi:",
+    direct: "✉️ Soʻrov qoldirish",
     sent: "✅ Menejerga yetkazdim. Javob shu yerga keladi.",
     fromManager: "👨‍💼 Menejer:",
     info: "Yetkazib berish, toʻlov, qaytarish va koʻp beriladigan savollar:",
@@ -184,7 +183,7 @@ async function relayHeader(clientChatId: number, text: string): Promise<boolean>
   return true;
 }
 
-const directButton = (locale: Locale): InlineButton[] => [{ text: T[locale].direct, url: managerContactUrl() }];
+const directButton = (locale: Locale): InlineButton[] => [{ text: T[locale].direct, web_app: { url: url(locale, "/contact") } }];
 
 // ---------- state
 
@@ -289,9 +288,9 @@ async function showInfoPage(chatId: number, locale: Locale, slug: string, editId
   if (slug === "contact") {
     const text =
       locale === "uz"
-        ? `📞 Aloqa\n\nMenejer telefoni: ${SHOP_CONTACTS.managerPhone}\nMenejer Telegram’da: @${SHOP_CONTACTS.managerTelegram}\n\nSavolingizni shu yerda yozing — «👨‍💼 Menejer» tugmasini bosing, javob shu chatga keladi.`
-        : `📞 Контакты\n\nТелефон менеджера: ${SHOP_CONTACTS.managerPhone}\nМенеджер в Telegram: @${SHOP_CONTACTS.managerTelegram}\n\nНапишите вопрос прямо здесь — нажмите «👨‍💼 Менеджер», ответ придёт в этот чат.`;
-    await edit(chatId, text, [[{ text: T[locale].askManager, callback_data: "manager" }], directButton(locale), back], editId);
+        ? `📞 Aloqa\n\nSavolingizni shu yerda yozing — «👨‍💼 Menejer» tugmasini bosing, javob shu chatga keladi.`
+        : `📞 Контакты\n\nНапишите вопрос прямо здесь — нажмите «👨‍💼 Менеджер», ответ придёт в этот чат.`;
+    await edit(chatId, text, [[{ text: T[locale].askManager, callback_data: "manager" }], back], editId);
     return;
   }
   if (!(INFO_SLUGS as readonly string[]).includes(slug)) return showInfo(chatId, locale, editId);
@@ -669,8 +668,8 @@ export async function notifyOrderTelegram(o: {
     if (o.telegramChatId) {
       const text =
         o.locale === "uz"
-          ? `✅ Buyurtma ${o.orderNumber} qabul qilindi. Summa: ${total}.\nMenejer tez orada ${SHOP_CONTACTS.managerPhone} raqamidan mosligi va yetkazib berishni tasdiqlash uchun bogʻlanadi. Holat — «📦 Buyurtmalarim».`
-          : `✅ Заказ ${o.orderNumber} принят. Сумма: ${total}.\nМенеджер скоро свяжется с номера ${SHOP_CONTACTS.managerPhone}, чтобы подтвердить совместимость и доставку. Статус — «📦 Мои заказы».`;
+          ? `✅ Buyurtma ${o.orderNumber} qabul qilindi. Summa: ${total}.\nMenejer tez orada mosligi va yetkazib berishni tasdiqlash uchun bogʻlanadi. Holat — «📦 Buyurtmalarim».`
+          : `✅ Заказ ${o.orderNumber} принят. Сумма: ${total}.\nМенеджер скоро свяжется, чтобы подтвердить совместимость и доставку. Статус — «📦 Мои заказы».`;
       await sendMessage(o.telegramChatId, text, [[{ text: T[o.locale].order, web_app: { url: link } }]]);
     }
     for (const id of await allManagerChatIds()) await managerNewOrder(id, o.orderNumber);
